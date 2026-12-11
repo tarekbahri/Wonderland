@@ -113,6 +113,7 @@ export const SHARED_DICHROIC_GLASS_MAT = new THREE.MeshStandardMaterial({
   envMapIntensity: 1.9,
   transparent: true,
   opacity: 0.72,
+  depthWrite: false,
 });
 
 export const SHARED_LASER_HAZARD_MAT = new THREE.MeshStandardMaterial({
@@ -120,6 +121,9 @@ export const SHARED_LASER_HAZARD_MAT = new THREE.MeshStandardMaterial({
   map: _laserHazardMap,
   roughness: 0.42,
   metalness: 0.14,
+  polygonOffset: true,
+  polygonOffsetFactor: -1,
+  polygonOffsetUnits: -1,
 });
 
 export const SHARED_ROE_REAR_MAT = new THREE.MeshStandardMaterial({
@@ -182,6 +186,7 @@ export const SHARED_OPTICAL_GLASS_MAT = new THREE.MeshStandardMaterial({
   envMapIntensity: 1.75,
   transparent: true,
   opacity: 0.56,
+  depthWrite: false,
 });
 
 // Subtle Touring Speaker Status LED (green/cyan glow when POWER ON)

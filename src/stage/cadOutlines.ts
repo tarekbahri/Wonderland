@@ -82,10 +82,12 @@ void main() {
   }
   mat4 instMat = mat4(aInstCol0, aInstCol1, aInstCol2, aInstCol3);
   vec4 worldPos = modelMatrix * instMat * vec4(position, 1.0);
-  vec4 clipPos = projectionMatrix * viewMatrix * worldPos;
-  // Tiny clip-space depth bias keeps CAD edges crisp above coplanar triangles without z-fighting
-  clipPos.z -= 0.00075 * clipPos.w;
-  gl_Position = clipPos;
+  vec4 viewPos = viewMatrix * worldPos;
+  // Bounded view-space nudge (1.5mm..14mm) keeps CAD edges crisp without pulling rear trusses through LED walls at range
+  float camDist = max(0.5, length(viewPos.xyz));
+  float nudge = clamp(camDist * 0.00045, 0.0015, 0.014);
+  viewPos.xyz += (-viewPos.xyz / camDist) * nudge;
+  gl_Position = projectionMatrix * viewPos;
 }
 `;
 

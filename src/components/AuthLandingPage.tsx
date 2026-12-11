@@ -1,4 +1,6 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+import { ChunkLoadBoundary } from './ChunkLoadBoundary';
 import {
   ArrowRight,
   BookOpen,
@@ -34,10 +36,12 @@ import {
 import { PrivacyPolicyModal } from './PrivacyPolicyModal';
 import { QuickUserGuideModal } from './QuickUserGuideModal';
 
-const LazyEquipmentCatalogBookModal = lazy(() =>
-  import('./EquipmentCatalogBookModal').then((m) => ({
-    default: m.EquipmentCatalogBookModal,
-  }))
+const LazyEquipmentCatalogBookModal = lazyWithRetry(
+  () =>
+    import('./EquipmentCatalogBookModal').then((m) => ({
+      default: m.EquipmentCatalogBookModal,
+    })),
+  'equipment-catalog-book'
 );
 
 interface AuthLandingPageProps {
@@ -46,6 +50,7 @@ interface AuthLandingPageProps {
   supportEmail?: string;
   onChangeAppTheme: (theme: AppThemeId) => void;
   onLaunchStudio: (initialMode?: AppMode, initialPiece?: BlockType) => void;
+  onPreloadStudio?: () => void;
   onOpenFeedback: () => void;
   onLogoTap: () => void;
 }
@@ -65,6 +70,7 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
   supportEmail,
   onChangeAppTheme,
   onLaunchStudio,
+  onPreloadStudio,
   onOpenFeedback,
   onLogoTap,
 }) => {
@@ -275,6 +281,8 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
               type="button"
               data-testid="header-launch-studio-btn"
               data-bgm-suppress-unlock="true"
+              onPointerEnter={() => onPreloadStudio?.()}
+              onTouchStart={() => onPreloadStudio?.()}
               onClick={() => onLaunchStudio('builder')}
               className="inline-flex items-center justify-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 h-8 rounded-lg text-[11px] sm:text-xs font-display font-bold transition-opacity hover:opacity-90 whitespace-nowrap shrink-0 cursor-pointer"
               style={{
@@ -339,6 +347,8 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
                       type="button"
                       data-testid="mobile-hero-launch-btn"
                       data-bgm-suppress-unlock="true"
+                      onPointerEnter={() => onPreloadStudio?.()}
+                      onTouchStart={() => onPreloadStudio?.()}
                       onClick={() => onLaunchStudio('builder')}
                       className="flex-1 min-w-[200px] h-11 px-5 rounded-lg font-display text-sm font-bold tracking-wide flex items-center justify-center gap-2 transition-opacity hover:opacity-92 active:scale-[0.99] cursor-pointer whitespace-nowrap shadow-lg"
                       style={{
@@ -947,17 +957,25 @@ export const AuthLandingPage: React.FC<AuthLandingPageProps> = ({
       />
 
       {catalogBookOpen && (
-        <Suspense fallback={null}>
-          <LazyEquipmentCatalogBookModal
-            open={catalogBookOpen}
-            appTheme={appTheme}
-            onClose={() => setCatalogBookOpen(false)}
-            onSelectPiece={(piece) => {
-              setCatalogBookOpen(false);
-              onLaunchStudio('builder', piece);
-            }}
-          />
-        </Suspense>
+        <ChunkLoadBoundary
+          appTheme={appTheme}
+          title="Gear Catalog"
+          quietModalFallback
+          onBack={() => setCatalogBookOpen(false)}
+          backLabel="Close"
+        >
+          <Suspense fallback={null}>
+            <LazyEquipmentCatalogBookModal
+              open={catalogBookOpen}
+              appTheme={appTheme}
+              onClose={() => setCatalogBookOpen(false)}
+              onSelectPiece={(piece) => {
+                setCatalogBookOpen(false);
+                onLaunchStudio('builder', piece);
+              }}
+            />
+          </Suspense>
+        </ChunkLoadBoundary>
       )}
 
       {iosGuideOpen && (

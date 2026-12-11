@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { shouldShowLandingMusic } from './audio/backgroundMusic';
 import { MaintenanceScreen } from './components/AccessGateScreens';
 import {
@@ -7,6 +7,7 @@ import {
 } from './components/AdminPasscodeModal';
 import { AuthLandingPage } from './components/AuthLandingPage';
 import { BackgroundMusicPlayer } from './components/BackgroundMusicPlayer';
+import { ChunkLoadBoundary } from './components/ChunkLoadBoundary';
 import {
   DEFAULT_APP_SETTINGS,
   recordLogoTap,
@@ -32,17 +33,25 @@ import { loadAppAudioSettings } from './audio/appAudioSettings';
 import { playBuilderWelcomeVoice } from './audio/welcomeAudio';
 import type { AppMode, BlockType } from './types/stage';
 import { exitLiveScreenMode } from './utils/liveScreenMode';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 
-const LazyStudioWorkspaceApp = lazy(() => import('./StudioWorkspaceApp'));
-const LazySupportComplaintModal = lazy(() =>
-  import('./components/SupportComplaintModal').then((m) => ({
-    default: m.SupportComplaintModal,
-  }))
+const LazyStudioWorkspaceApp = lazyWithRetry(
+  () => import('./StudioWorkspaceApp'),
+  'studio-workspace'
 );
-const LazyAdminDashboardModal = lazy(() =>
-  import('./components/AdminDashboardModal').then((m) => ({
-    default: m.AdminDashboardModal,
-  }))
+const LazySupportComplaintModal = lazyWithRetry(
+  () =>
+    import('./components/SupportComplaintModal').then((m) => ({
+      default: m.SupportComplaintModal,
+    })),
+  'support-modal'
+);
+const LazyAdminDashboardModal = lazyWithRetry(
+  () =>
+    import('./components/AdminDashboardModal').then((m) => ({
+      default: m.AdminDashboardModal,
+    })),
+  'admin-modal'
 );
 
 function StudioLoadingFallback({ appTheme }: { appTheme: AppThemeId }) {
@@ -102,6 +111,10 @@ export default function App() {
   useEffect(() => {
     void refreshAppSettings();
   }, [refreshAppSettings]);
+
+  const preloadStudioWorkspace = useCallback(() => {
+    void LazyStudioWorkspaceApp.preload();
+  }, []);
 
   const handleChangeAppTheme = useCallback((next: AppThemeId) => {
     setAppTheme(normalizeAppTheme(next));
@@ -184,25 +197,33 @@ export default function App() {
         supportEmail={appSettings.support_email}
         onChangeAppTheme={handleChangeAppTheme}
         onLaunchStudio={handleLaunchStudio}
+        onPreloadStudio={preloadStudioWorkspace}
         onOpenFeedback={() => setSupportModalOpen(true)}
         onLogoTap={handleLogoTap}
       />
     ) : (
-      <Suspense fallback={<StudioLoadingFallback appTheme={appTheme} />}>
-        <LazyStudioWorkspaceApp
-          initialMode={launchMode}
-          initialSelectedBlockType={launchSelectedBlockType}
-          announcement={appSettings.announcement}
-          supportEmail={appSettings.support_email}
-          isAdminUnlocked={isAdminUnlocked}
-          onOpenAdmin={() => setAdminDashboardOpen(true)}
-          onOpenSupport={() => setSupportModalOpen(true)}
-          onLogoTap={handleLogoTap}
-          onReturnToLanding={handleReturnToLanding}
-          appTheme={appTheme}
-          onChangeAppTheme={handleChangeAppTheme}
-        />
-      </Suspense>
+      <ChunkLoadBoundary
+        appTheme={appTheme}
+        title="CDBPRO Studio"
+        onBack={handleReturnToLanding}
+        backLabel="Back to Home"
+      >
+        <Suspense fallback={<StudioLoadingFallback appTheme={appTheme} />}>
+          <LazyStudioWorkspaceApp
+            initialMode={launchMode}
+            initialSelectedBlockType={launchSelectedBlockType}
+            announcement={appSettings.announcement}
+            supportEmail={appSettings.support_email}
+            isAdminUnlocked={isAdminUnlocked}
+            onOpenAdmin={() => setAdminDashboardOpen(true)}
+            onOpenSupport={() => setSupportModalOpen(true)}
+            onLogoTap={handleLogoTap}
+            onReturnToLanding={handleReturnToLanding}
+            appTheme={appTheme}
+            onChangeAppTheme={handleChangeAppTheme}
+          />
+        </Suspense>
+      </ChunkLoadBoundary>
     );
 
   return (
@@ -221,15 +242,23 @@ export default function App() {
         onClick={handleTriggerSecretAdmin}
       />
       {supportModalOpen && (
-        <Suspense fallback={null}>
-          <LazySupportComplaintModal
-            open={supportModalOpen}
-            onClose={() => setSupportModalOpen(false)}
-            appTheme={appTheme}
-            supportEmail={appSettings.support_email}
-            supportWhatsApp={appSettings.support_whatsapp}
-          />
-        </Suspense>
+        <ChunkLoadBoundary
+          appTheme={appTheme}
+          title="Support"
+          quietModalFallback
+          onBack={() => setSupportModalOpen(false)}
+          backLabel="Close"
+        >
+          <Suspense fallback={null}>
+            <LazySupportComplaintModal
+              open={supportModalOpen}
+              onClose={() => setSupportModalOpen(false)}
+              appTheme={appTheme}
+              supportEmail={appSettings.support_email}
+              supportWhatsApp={appSettings.support_whatsapp}
+            />
+          </Suspense>
+        </ChunkLoadBoundary>
       )}
       {passcodeModalOpen && (
         <AdminPasscodeModal
@@ -240,19 +269,27 @@ export default function App() {
         />
       )}
       {isAdminUnlocked && adminDashboardOpen && (
-        <Suspense fallback={null}>
-          <LazyAdminDashboardModal
-            open={adminDashboardOpen}
-            appTheme={appTheme}
-            appSettings={appSettings}
-            passcodeSource={adminPasscodeSource}
-            storageMode={adminStorageMode}
-            onSettingsUpdated={setAppSettings}
-            onSessionExpired={handleAdminSessionExpired}
-            onLockNow={handleLockAdminNow}
-            onClose={() => setAdminDashboardOpen(false)}
-          />
-        </Suspense>
+        <ChunkLoadBoundary
+          appTheme={appTheme}
+          title="Admin Dashboard"
+          quietModalFallback
+          onBack={() => setAdminDashboardOpen(false)}
+          backLabel="Close"
+        >
+          <Suspense fallback={null}>
+            <LazyAdminDashboardModal
+              open={adminDashboardOpen}
+              appTheme={appTheme}
+              appSettings={appSettings}
+              passcodeSource={adminPasscodeSource}
+              storageMode={adminStorageMode}
+              onSettingsUpdated={setAppSettings}
+              onSessionExpired={handleAdminSessionExpired}
+              onLockNow={handleLockAdminNow}
+              onClose={() => setAdminDashboardOpen(false)}
+            />
+          </Suspense>
+        </ChunkLoadBoundary>
       )}
     </>
   );

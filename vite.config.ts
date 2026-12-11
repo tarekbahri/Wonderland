@@ -112,6 +112,25 @@ export default defineConfig(() => {
         },
       },
     },
+    optimizeDeps: {
+      include: [
+        'react',
+        'react-dom',
+        'lucide-react',
+        'three',
+        'three/examples/jsm/controls/OrbitControls.js',
+        'three/examples/jsm/controls/TransformControls.js',
+        'three/examples/jsm/postprocessing/EffectComposer.js',
+        'three/examples/jsm/postprocessing/RenderPass.js',
+        'three/examples/jsm/postprocessing/UnrealBloomPass.js',
+        'three/examples/jsm/postprocessing/OutputPass.js',
+        'three/examples/jsm/environments/RoomEnvironment.js',
+        'three/examples/jsm/loaders/GLTFLoader.js',
+        'three/examples/jsm/utils/BufferGeometryUtils.js',
+        'jszip',
+        'peerjs',
+      ],
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

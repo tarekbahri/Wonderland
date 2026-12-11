@@ -924,6 +924,7 @@ export function createProAtmosphereFx(
         color: 0x0ea5e9,
         transparent: true,
         opacity: 0.55,
+        depthWrite: false,
         side: THREE.DoubleSide,
         toneMapped: false,
       });
@@ -1569,6 +1570,7 @@ export function createProAtmosphereFx(
       side: THREE.DoubleSide,
       transparent: true,
       opacity: 0.74,
+      depthWrite: false,
     });
     const ledRibMat = new THREE.MeshBasicMaterial({
       color: 0x22d3ee,

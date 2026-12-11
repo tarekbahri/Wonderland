@@ -368,8 +368,8 @@ export function buildExpandedLedScreenInstance(
       grp.rotation.z = Math.PI / 4;
       root.add(grp);
       addPart(grp, new THREE.BoxGeometry(s + 0.18, s + 0.18, 0.2), SHARED_DARK_MAT, disposables, 0, 0, -0.02);
-      addPart(grp, new THREE.PlaneGeometry(s, s), scrMat, disposables, 0, 0, 0.09);
-      addPart(grp, new THREE.PlaneGeometry(s, s), scrMat, disposables, 0, 0, -0.13, 0, Math.PI, 0);
+      addPart(grp, new THREE.PlaneGeometry(s, s), scrMat, disposables, 0, 0, 0.108);
+      addPart(grp, new THREE.PlaneGeometry(s, s), scrMat, disposables, 0, 0, -0.148, 0, Math.PI, 0);
       // Perimeter aluminum bezel bars
       for (const side of [-s / 2 - 0.06, s / 2 + 0.06]) {
         addPart(grp, new THREE.BoxGeometry(s + 0.24, 0.09, 0.24), SHARED_ALUMINUM_TRUSS_MAT, disposables, 0, side, -0.02);
@@ -399,7 +399,7 @@ export function buildExpandedLedScreenInstance(
           uv.setX(i, side < 0 ? u * 0.2 : 0.8 + u * 0.2);
           uv.setY(i, uv.getY(i) * 0.48);
         }
-        addPart(root, legGeo, scrMat, disposables, side * 2.4, 0.18 + legH / 2, 0.25);
+        addPart(root, legGeo, scrMat, disposables, side * 2.4, 0.18 + legH / 2, 0.275);
       }
       // Front arched ribbon video face
       const archGeo = new THREE.BufferGeometry();
@@ -409,9 +409,9 @@ export function buildExpandedLedScreenInstance(
       for (let i = 0; i <= segs; i++) {
         const t = i / segs;
         const a = Math.PI - t * Math.PI;
-        pos.push(Math.cos(a) * innerR, legH + 0.18 + Math.sin(a) * innerR, 0.25);
+        pos.push(Math.cos(a) * innerR, legH + 0.18 + Math.sin(a) * innerR, 0.275);
         uvs.push(t, 0.4);
-        pos.push(Math.cos(a) * outerR, legH + 0.18 + Math.sin(a) * outerR, 0.25);
+        pos.push(Math.cos(a) * outerR, legH + 0.18 + Math.sin(a) * outerR, 0.275);
         uvs.push(t, 1.0);
         // Segmented rear steel housing rib
         if (i < segs) {
@@ -461,7 +461,7 @@ export function buildExpandedLedScreenInstance(
       for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 5, uv.getY(i) * 3);
       addPart(root, canopyFrame, SHARED_ROE_REAR_MAT, disposables, 0, 0.14, 0);
       // Downward-facing LED video plane (double-sided so visible from top-down camera too)
-      addPart(root, new THREE.PlaneGeometry(w - 0.08, d - 0.08), scrMat, disposables, 0, 0.06, 0, Math.PI / 2, 0, 0);
+      addPart(root, new THREE.PlaneGeometry(w - 0.08, d - 0.08), scrMat, disposables, 0, 0.048, 0, Math.PI / 2, 0, 0);
       // Top aluminum structural spreader rails & 6 rigging pickup points
       for (const sx of [-2.1, 0, 2.1]) {
         addPart(root, new THREE.BoxGeometry(0.1, 0.12, d + 0.18), SHARED_BRUSHED_ALU_MAT, disposables, sx, 0.25, 0);

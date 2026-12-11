@@ -254,6 +254,9 @@ export function getBlockDimensions(
 
 export function createLedWallShaderMaterial(): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
     uniforms: {
       uTime: { value: 0 },
       uColorA: { value: new THREE.Color(0x00f0ff) },
@@ -551,31 +554,31 @@ function buildLedWall(data: VoxelBlock): VoxelBlockInstance {
     pillShape.closePath();
 
     const uCabGeo = new THREE.ExtrudeGeometry(uShape, {
-      depth: 0.24,
+      depth: 0.22,
       bevelEnabled: false,
       curveSegments: 24,
     });
     const pCabGeo = new THREE.ExtrudeGeometry(pillShape, {
-      depth: 0.24,
+      depth: 0.22,
       bevelEnabled: false,
       curveSegments: 16,
     });
     const uCab = new THREE.Mesh(uCabGeo, SHARED_DARK_MAT);
-    uCab.position.set(0, 0, -0.15);
+    uCab.position.set(0, 0, -0.16);
     const pCab = new THREE.Mesh(pCabGeo, SHARED_DARK_MAT);
-    pCab.position.set(0, 0, -0.15);
+    pCab.position.set(0, 0, -0.16);
     root.add(uCab, pCab);
 
     // Outer structural aluminum truss halo & steel rigging brackets behind U-emblem
     const haloRingGeo = new THREE.TorusGeometry(1.62, 0.048, 8, 28);
     const haloRing = new THREE.Mesh(haloRingGeo, SHARED_ALUMINUM_TRUSS_MAT);
-    haloRing.position.set(0, 0, -0.16);
+    haloRing.position.set(0, 0, -0.18);
     const barHorizGeo = new THREE.BoxGeometry(2.6, 0.08, 0.1);
     const barHoriz = new THREE.Mesh(barHorizGeo, SHARED_STEEL_MAT);
-    barHoriz.position.set(0, 0.18, -0.18);
+    barHoriz.position.set(0, 0.18, -0.2);
     const barVertGeo = new THREE.BoxGeometry(0.12, 2.5, 0.1);
     const barVert = new THREE.Mesh(barVertGeo, SHARED_STEEL_MAT);
-    barVert.position.set(0, 0.1, -0.18);
+    barVert.position.set(0, 0.1, -0.2);
     root.add(haloRing, barHoriz, barVert);
 
     const uFaceGeo = new THREE.ShapeGeometry(uShape, 24);
@@ -586,9 +589,9 @@ function buildLedWall(data: VoxelBlock): VoxelBlockInstance {
     scrMat.uniforms.uAspect.value = 1.0;
     scrMat.uniforms.uLogoGlow.value = 1.0;
     const uFace = new THREE.Mesh(uFaceGeo, scrMat);
-    uFace.position.set(0, 0, 0.105);
+    uFace.position.set(0, 0, 0.106);
     const pFace = new THREE.Mesh(pFaceGeo, scrMat);
-    pFace.position.set(0, 0, 0.105);
+    pFace.position.set(0, 0, 0.106);
     root.add(uFace, pFace);
 
     w = 3.35;
@@ -596,8 +599,8 @@ function buildLedWall(data: VoxelBlock): VoxelBlockInstance {
     cx = 0;
     cy = 0.12;
     root.userData.localSolidBox = new THREE.Box3(
-      new THREE.Vector3(-1.68, -1.62, -0.24),
-      new THREE.Vector3(1.68, 1.72, 0.12)
+      new THREE.Vector3(-1.68, -1.62, -0.25),
+      new THREE.Vector3(1.68, 1.72, 0.115)
     );
     disposables.push(
       uCabGeo,
@@ -634,16 +637,16 @@ function buildLedWall(data: VoxelBlock): VoxelBlockInstance {
 
     const cabGeo = new THREE.ExtrudeGeometry(shape, { depth: 0.22, bevelEnabled: false });
     const cab = new THREE.Mesh(cabGeo, SHARED_DARK_MAT);
-    cab.position.set(0, 0, -0.14);
+    cab.position.set(0, 0, -0.16);
     root.add(cab);
 
     const spineCount = Math.max(2, Math.round(w / 2.2));
-    const spineGeo = new THREE.BoxGeometry(0.14, h * 0.55, 0.12);
+    const spineGeo = new THREE.BoxGeometry(0.14, h * 0.55, 0.1);
     spineInst = new THREE.InstancedMesh(spineGeo, SHARED_BODY_MAT, spineCount);
     const _m = new THREE.Matrix4();
     for (let i = 0; i < spineCount; i++) {
       const sx = spineCount === 1 ? cx : cx - w * 0.28 + (i / (spineCount - 1)) * (w * 0.56);
-      _m.makeTranslation(sx, cy, -0.17);
+      _m.makeTranslation(sx, cy, -0.205);
       spineInst.setMatrixAt(i, _m);
     }
     spineInst.instanceMatrix.needsUpdate = true;
@@ -655,7 +658,7 @@ function buildLedWall(data: VoxelBlock): VoxelBlockInstance {
     const baseAspect = w / Math.max(1, h);
     scrMat.uniforms.uAspect.value = baseAspect;
     const scr = new THREE.Mesh(scrGeo, scrMat);
-    scr.position.set(0, 0, 0.095);
+    scr.position.set(0, 0, 0.106);
     root.add(scr);
     root.userData.ledScreenTarget = {
       root,
@@ -666,8 +669,8 @@ function buildLedWall(data: VoxelBlock): VoxelBlockInstance {
 
     allowBanner = Boolean(data.ledIsMainCenter);
     root.userData.localSolidBox = new THREE.Box3(
-      new THREE.Vector3(minX, minY, -0.24),
-      new THREE.Vector3(maxX, maxY, 0.1)
+      new THREE.Vector3(minX, minY, -0.26),
+      new THREE.Vector3(maxX, maxY, 0.115)
     );
     disposables.push(cabGeo, spineGeo, scrGeo);
   } else {
@@ -682,9 +685,9 @@ function buildLedWall(data: VoxelBlock): VoxelBlockInstance {
     cx = 0;
     cy = h / 2;
 
-    const cabGeo = new THREE.BoxGeometry(w, h, 0.22);
+    const cabGeo = new THREE.BoxGeometry(w, h, 0.2);
     const cab = new THREE.Mesh(cabGeo, SHARED_ANODIZED_BLACK_MAT);
-    cab.position.set(0, h / 2, -0.02);
+    cab.position.set(0, h / 2, -0.04);
     // ROE Black Pearl / Vanish rear magnesium cabinet frame with quick-lock latches & hub boxes
     const rearFaceGeo = new THREE.PlaneGeometry(w - 0.04, h - 0.04);
     const rearUv = rearFaceGeo.attributes.uv;
@@ -695,24 +698,24 @@ function buildLedWall(data: VoxelBlock): VoxelBlockInstance {
     }
     const rearPanel = new THREE.Mesh(rearFaceGeo, SHARED_ROE_REAR_MAT);
     rearPanel.rotation.y = Math.PI;
-    rearPanel.position.set(0, h / 2, -0.132);
-    // Top aluminum touring hanging bumper bar + shackles
-    const headerBarGeo = new THREE.BoxGeometry(w, 0.065, 0.24);
+    rearPanel.position.set(0, h / 2, -0.148);
+    // Top aluminum touring hanging bumper bar + shackles (kept recessed behind front LED diode plane)
+    const headerBarGeo = new THREE.BoxGeometry(w, 0.055, 0.21);
     const headerBar = new THREE.Mesh(headerBarGeo, SHARED_BRUSHED_ALU_MAT);
-    headerBar.position.set(0, h - 0.02, -0.02);
-    // Precision front LED mask bezel trim
+    headerBar.position.set(0, h - 0.02, -0.045);
+    // Precision front LED mask bezel trim (clearly behind front emissive LED canvas)
     const bezelTrimGeo = new THREE.BoxGeometry(w, h, 0.015);
     const bezelTrim = new THREE.Mesh(bezelTrimGeo, SHARED_DARK_MAT);
-    bezelTrim.position.set(0, h / 2, 0.088);
+    bezelTrim.position.set(0, h / 2, 0.068);
     root.add(cab, rearPanel, headerBar, bezelTrim);
 
     const spineCount = Math.max(2, Math.round(w / 2));
-    const spineGeo = new THREE.BoxGeometry(0.14, h * 0.94, 0.14);
+    const spineGeo = new THREE.BoxGeometry(0.14, h * 0.92, 0.11);
     spineInst = new THREE.InstancedMesh(spineGeo, SHARED_BRUSHED_ALU_MAT, spineCount);
     const _m = new THREE.Matrix4();
     for (let i = 0; i < spineCount; i++) {
       const sx = spineCount === 1 ? 0 : -w * 0.4 + (i / (spineCount - 1)) * (w * 0.8);
-      _m.makeTranslation(sx, h / 2, -0.19);
+      _m.makeTranslation(sx, h / 2, -0.205);
       spineInst.setMatrixAt(i, _m);
     }
     spineInst.instanceMatrix.needsUpdate = true;
@@ -723,7 +726,7 @@ function buildLedWall(data: VoxelBlock): VoxelBlockInstance {
     const baseAspect = w / Math.max(1, h);
     scrMat.uniforms.uAspect.value = baseAspect;
     const scr = new THREE.Mesh(scrGeo, scrMat);
-    scr.position.set(0, h / 2, 0.098);
+    scr.position.set(0, h / 2, 0.106);
     root.add(scr);
     root.userData.ledScreenTarget = {
       root,
@@ -734,8 +737,8 @@ function buildLedWall(data: VoxelBlock): VoxelBlockInstance {
 
     allowBanner = true;
     root.userData.localSolidBox = new THREE.Box3(
-      new THREE.Vector3(-w / 2, 0, -0.25),
-      new THREE.Vector3(w / 2, h, 0.1)
+      new THREE.Vector3(-w / 2, 0, -0.26),
+      new THREE.Vector3(w / 2, h, 0.115)
     );
     disposables.push(cabGeo, rearFaceGeo, headerBarGeo, bezelTrimGeo, spineGeo, scrGeo);
   }
@@ -799,9 +802,12 @@ function buildLedWall(data: VoxelBlock): VoxelBlockInstance {
       opacity: 0.92,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
     });
     bannerMesh = new THREE.Mesh(bannerGeo, bannerMat);
-    bannerMesh.position.set(cx, cy + h * 0.14, 0.112);
+    bannerMesh.position.set(cx, cy + h * 0.14, 0.12);
     bannerMesh.visible = false;
     bannerMesh.userData.excludeFromBounds = true;
     root.add(bannerMesh);
@@ -1051,7 +1057,7 @@ function buildDjDeck(data: VoxelBlock): VoxelBlockInstance {
     bezel.position.set(dx, 0.896, -0.106);
     bezel.rotation.x = 0.62;
     const scr = new THREE.Mesh(cdjScrGeo, cdjScrMat);
-    scr.position.set(dx, 0.903, -0.104);
+    scr.position.set(dx, 0.906, -0.102);
     scr.rotation.x = -0.95;
     // Rotary browse encoder + amber Loop In/Out buttons
     const browseKnob = new THREE.Mesh(browseKnobGeo, SHARED_BRUSHED_ALU_MAT);
@@ -1098,7 +1104,7 @@ function buildDjDeck(data: VoxelBlock): VoxelBlockInstance {
   const djmScrGeo = new THREE.PlaneGeometry(0.088, 0.054);
   const djmScr = new THREE.Mesh(djmScrGeo, djmScrMat);
   djmScr.rotation.x = -Math.PI / 2;
-  djmScr.position.set(0.072, 0.898, -0.108);
+  djmScr.position.set(0.072, 0.900, -0.108);
   const xPadGeo = new THREE.BoxGeometry(0.088, 0.008, 0.022);
   const xPad = new THREE.Mesh(xPadGeo, jogRingMat);
   xPad.position.set(0.072, 0.897, -0.062);

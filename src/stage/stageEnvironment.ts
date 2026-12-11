@@ -79,6 +79,9 @@ export function buildStageEnvironment(
     roughness: initPreset.roughness,
     metalness: initPreset.metalness,
     envMapIntensity: initPreset.envMapIntensity,
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2,
   });
   const floorMesh = new THREE.Mesh(floorGeo, floorMat);
   floorMesh.rotation.x = -Math.PI / 2;

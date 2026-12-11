@@ -792,7 +792,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
     }
 
-    const camera = new THREE.PerspectiveCamera(54, width / height, 0.1, 1400);
+    const camera = new THREE.PerspectiveCamera(54, width / height, 0.35, 720);
     camera.position.set(...CAMERA_PRESETS.front.position);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -849,7 +849,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     stageShadowKey.shadow.camera.bottom = -56;
     stageShadowKey.shadow.camera.near = 2;
     stageShadowKey.shadow.camera.far = 180;
-    stageShadowKey.shadow.bias = -0.0006;
+    stageShadowKey.shadow.bias = -0.0005;
+    stageShadowKey.shadow.normalBias = 0.035;
     scene.add(stageShadowKey);
     let appliedGfxTier: GraphicsQualityTier | null = null;
 
@@ -1011,12 +1012,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       opacity: 0.13,
       side: THREE.DoubleSide,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
     });
     const safetyPlaneMesh = new THREE.Mesh(safetyPlaneGeo, safetyPlaneMat);
     safetyPlaneMesh.rotation.x = -Math.PI / 2;
     const safetyGrid = new THREE.GridHelper(22, 11, 0xfbbf24, 0xbe123c);
     safetyGrid.scale.set(40 / 22, 1, 1);
-    safetyGrid.position.y = 0.004;
+    safetyGrid.position.y = 0.008;
     const safetyGridMats = Array.isArray(safetyGrid.material)
       ? safetyGrid.material
       : [safetyGrid.material];

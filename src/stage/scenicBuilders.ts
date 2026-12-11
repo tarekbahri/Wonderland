@@ -1432,7 +1432,7 @@ export function buildKineticPortalGate(data: VoxelBlock): VoxelBlockInstance {
         vec2 p = (vUv - 0.5) * 2.0;
         float r = length(p);
         if (r > 1.0) discard;
-        float ang = atan(p.y, p.x);
+        float ang = (abs(p.x) + abs(p.y) > 0.0001) ? atan(p.y, p.x) : 0.0;
 
         float swirl = sin(ang * 5.0 - uTime * 2.6 + r * 9.0) * 0.5 + 0.5;
         float rings = sin(r * 18.0 - uTime * (4.2 + uBass * 4.5)) * 0.5 + 0.5;
@@ -1917,6 +1917,7 @@ export function buildPlasmaOrbTotem(data: VoxelBlock): VoxelBlockInstance {
     wireframe: true,
     transparent: true,
     opacity: 0.35,
+    depthWrite: false,
   });
   const auraMat = new THREE.MeshBasicMaterial({
     color: 0x00f0ff,

@@ -519,7 +519,7 @@ export function createArenaFxSystems(
         vec2 uv = gl_PointCoord - 0.5;
         float c = cos(vRot);
         float s = sin(vRot);
-        vec2 ruv = mat2(c, -s, s, c) * uv + 0.5;
+        vec2 ruv = clamp(mat2(c, -s, s, c) * uv + 0.5, 0.0, 1.0);
         vec4 tex = texture2D(uSmokeTex, ruv);
         float a = tex.a * vAlpha;
         if (a <= 0.003) discard;
@@ -1298,7 +1298,7 @@ export function createArenaFxSystems(
 
         // Tapered flame silhouette with animated flickering tongues
         rp.x *= 1.18 - smoothstep(-0.4, 0.4, rp.y) * 0.25;
-        float ang = atan(rp.y, rp.x);
+        float ang = (abs(rp.x) + abs(rp.y) > 0.0001) ? atan(rp.y, rp.x) : 0.0;
         float tongue =
           sin(ang * 3.0 + uTime * 9.5 + vSeed * 19.0) * 0.065 +
           cos(ang * 5.0 - uTime * 13.0 + vSeed * 31.0) * 0.042 +

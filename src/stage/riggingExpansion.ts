@@ -52,6 +52,7 @@ const IBC_TANK_MAT = new THREE.MeshStandardMaterial({
   metalness: 0.04,
   transparent: true,
   opacity: 0.44,
+  depthWrite: false,
 });
 const IBC_BLUE_CORE_MAT = new THREE.MeshStandardMaterial({
   color: 0x2563eb,

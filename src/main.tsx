@@ -3,6 +3,10 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import { I18nProvider } from './i18n/I18nContext.tsx';
+import {
+  clearBrowserModuleCachesAndReload,
+  isChunkLoadError,
+} from './utils/lazyWithRetry.ts';
 import './index.css';
 
 if ('serviceWorker' in navigator) {
@@ -50,6 +54,7 @@ class RootErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundary
 
   render() {
     if (this.state.error) {
+      const isChunk = isChunkLoadError(this.state.error);
       return (
         <div className="w-screen h-dvh flex items-center justify-center bg-black text-slate-100 p-6">
           <div className="max-w-md w-full rounded-2xl bg-[#0d1018] border border-rose-500/40 p-6 text-center space-y-3">
@@ -57,11 +62,13 @@ class RootErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundary
               BEYOND3D Initialization Error
             </h1>
             <p className="text-xs text-slate-300 leading-relaxed">
-              {this.state.error.message || 'An unexpected rendering error occurred.'}
+              {isChunk
+                ? 'A studio module failed to download (temporary connection drop or updated app cache). Reload to restore cleanly.'
+                : this.state.error.message || 'An unexpected rendering error occurred.'}
             </p>
             <button
               type="button"
-              onClick={() => window.location.reload()}
+              onClick={() => void clearBrowserModuleCachesAndReload()}
               className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold cursor-pointer"
             >
               Reload App

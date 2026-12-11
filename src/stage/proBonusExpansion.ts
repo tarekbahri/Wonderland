@@ -108,6 +108,7 @@ const MAT_TINTED_GLASS = new THREE.MeshStandardMaterial({
   roughness: 0.08,
   transparent: true,
   opacity: 0.52,
+  depthWrite: false,
   side: THREE.DoubleSide,
 });
 const MAT_GOLD_VISOR = new THREE.MeshStandardMaterial({
@@ -1150,6 +1151,7 @@ export function buildBonusProModelInstance(
         metalness: 0.15,
         transparent: true,
         opacity: 0.78,
+        depthWrite: false,
         side: THREE.DoubleSide,
       });
       const coreMat = makeGlowMat(0xe879f9, disposables);
@@ -1813,8 +1815,8 @@ export function buildBonusProModelInstance(
       addPart(camHead, new THREE.BoxGeometry(0.08, 0.42, 0.08), SHARED_BRUSHED_ALU_MAT, disposables, 0.22, 0.18, 0);
       addPart(camHead, createBeveledChassisGeometry(0.32, 0.26, 0.48, 0.01), SHARED_ANODIZED_BLACK_MAT, disposables, 0, 0, 0);
       addPart(camHead, new THREE.CylinderGeometry(0.11, 0.09, 0.28, 16), SHARED_BRUSHED_ALU_MAT, disposables, 0, 0, 0.34, Math.PI / 2);
+      addPart(camHead, new THREE.BoxGeometry(0.26, 0.2, 0.08), SHARED_DARK_MAT, disposables, 0, 0, 0.435);
       addPart(camHead, new THREE.CircleGeometry(0.1, 14), SHARED_DICHROIC_GLASS_MAT, disposables, 0, 0, 0.482);
-      addPart(camHead, new THREE.BoxGeometry(0.26, 0.2, 0.08), SHARED_DARK_MAT, disposables, 0, 0, 0.48);
       const tallyMat = makeGlowMat(0xef4444, disposables);
       addPart(camHead, new THREE.BoxGeometry(0.09, 0.05, 0.04), tallyMat, disposables, 0, 0.16, 0.2);
       boomGrp.add(camHead);

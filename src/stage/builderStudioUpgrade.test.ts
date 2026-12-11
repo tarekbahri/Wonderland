@@ -6,7 +6,21 @@ import {
   resolveSceneLightingConfig,
 } from './studioEnvironment.ts';
 import { solveMagneticSnap } from './magneticSnap.ts';
-import { buildMergedOutlineGeometry } from './cadOutlines.ts';
+import {
+  buildMergedOutlineGeometry,
+  createInstancedCadOutlineBatch,
+} from './cadOutlines.ts';
+import {
+  createLedWallShaderMaterial,
+  createVoxelBlockInstance,
+} from './fixtureBuilders.ts';
+import {
+  SHARED_DICHROIC_GLASS_MAT,
+  SHARED_LASER_HAZARD_MAT,
+  SHARED_OPTICAL_GLASS_MAT,
+} from './sharedMaterials.ts';
+import { buildStageEnvironment } from './stageEnvironment.ts';
+import { buildBonusProModelInstance } from './proBonusExpansion.ts';
 import {
   ARENA_FLOOR_PRESETS,
   getArenaFloorPreset,
@@ -379,5 +393,102 @@ test('individual line_array speakers stack one-by-one on subwoofers, on each oth
   assert.ok(underCabSnap);
   assert.equal(underCabSnap.snapKind, 'speaker');
   assert.ok(Math.abs(underCabSnap.y - 4.63) < 0.01);
+});
+
+test('LED wall shader, geometry Z-clearance, and CAD outline shader prevent distant rear-truss overlap', () => {
+  const mat = createLedWallShaderMaterial();
+  assert.equal(mat.polygonOffset, true);
+  assert.ok(mat.polygonOffsetFactor < 0);
+  assert.ok(mat.polygonOffsetUnits < 0);
+  mat.dispose();
+
+  const glowTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  const wallInst = createVoxelBlockInstance(
+    {
+      id: 'led-depth-1',
+      type: 'led_wall',
+      gx: 0,
+      gy: 0,
+      gz: 0,
+      rotY: 0,
+      ledW: 4,
+      ledH: 2,
+    },
+    glowTex
+  );
+  const ledTarget = wallInst.root.userData.ledScreenTarget as { mesh: THREE.Mesh } | undefined;
+  assert.ok(ledTarget?.mesh, 'led_wall must expose ledScreenTarget.mesh');
+  const screenZ = ledTarget.mesh.position.z;
+
+  const tmpBox = new THREE.Box3();
+  wallInst.root.updateWorldMatrix(true, true);
+  wallInst.root.traverse((obj) => {
+    if (obj === ledTarget.mesh) return;
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.userData?.excludeFromBounds || obj.userData?.isCollider) return;
+    tmpBox.setFromObject(obj);
+    assert.ok(
+      tmpBox.max.z <= screenZ - 0.025,
+      `Cabinet/hardware mesh (${tmpBox.max.z.toFixed(4)}) must stay >=2.5cm behind LED screen (${screenZ.toFixed(4)})`
+    );
+  });
+  wallInst.dispose();
+  glowTex.dispose();
+
+  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const edgeGeo = buildMergedOutlineGeometry([boxGeo]);
+  assert.ok(edgeGeo);
+  const batch = createInstancedCadOutlineBatch(edgeGeo, 4);
+  const lineMat = batch.lines.material as THREE.ShaderMaterial;
+  assert.ok(!lineMat.vertexShader.includes('0.00075 * clipPos.w'));
+  assert.ok(lineMat.vertexShader.includes('clamp('));
+  batch.dispose();
+  edgeGeo.dispose();
+  boxGeo.dispose();
+});
+
+test('Scene floor, optical glass, decals, and camera jib lens have clean depth & Z-clearance', () => {
+  assert.equal(SHARED_DICHROIC_GLASS_MAT.transparent, true);
+  assert.equal(SHARED_DICHROIC_GLASS_MAT.depthWrite, false);
+  assert.equal(SHARED_OPTICAL_GLASS_MAT.transparent, true);
+  assert.equal(SHARED_OPTICAL_GLASS_MAT.depthWrite, false);
+  assert.equal(SHARED_LASER_HAZARD_MAT.polygonOffset, true);
+  assert.ok(SHARED_LASER_HAZARD_MAT.polygonOffsetFactor < 0);
+
+  const env = buildStageEnvironment(1);
+  const floor = env.group.getObjectByName('venue-floor') as THREE.Mesh | undefined;
+  assert.ok(floor, 'venue-floor mesh must exist');
+  const floorMat = floor.material as THREE.MeshStandardMaterial;
+  assert.equal(floorMat.polygonOffset, true);
+  assert.ok(floorMat.polygonOffsetFactor > 0);
+  env.dispose();
+
+  const glowTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  const jibInst = buildBonusProModelInstance(
+    'rig_camera_jib',
+    {
+      id: 'jib-check-1',
+      type: 'rig_camera_jib',
+      gx: 0,
+      gy: 0,
+      gz: 0,
+      rotY: 0,
+    },
+    glowTex
+  );
+  let lensZ = -Infinity;
+  let matteBoxMaxZ = -Infinity;
+  jibInst.root.traverse((obj: THREE.Object3D) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (obj.material === SHARED_DICHROIC_GLASS_MAT && obj.geometry instanceof THREE.CircleGeometry) {
+      lensZ = obj.position.z;
+    }
+    if (obj.geometry instanceof THREE.BoxGeometry && obj.position.z > 0.35 && obj.position.z < 0.5) {
+      matteBoxMaxZ = Math.max(matteBoxMaxZ, obj.position.z + (obj.geometry.parameters.depth ?? 0) * 0.5);
+    }
+  });
+  assert.ok(lensZ > matteBoxMaxZ, `Camera lens (${lensZ}) must sit in front of matte box (${matteBoxMaxZ})`);
+  jibInst.dispose();
+  glowTex.dispose();
 });
 
