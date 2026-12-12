@@ -48,22 +48,87 @@ export function loadSavedProjects(): SavedStageProject[] {
   return [];
 }
 
-export function persistSavedProjects(projects: SavedStageProject[]): void {
+export interface PersistProjectsResult {
+  ok: boolean;
+  quotaExceeded: boolean;
+}
+
+export interface UpsertSavedProjectResult extends PersistProjectsResult {
+  projects: SavedStageProject[];
+}
+
+function isQuotaError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const e = err as { name?: unknown; code?: unknown; message?: unknown };
+  const name = typeof e.name === 'string' ? e.name : '';
+  const code = typeof e.code === 'number' ? e.code : -1;
+  const msg = typeof e.message === 'string' ? e.message.toLowerCase() : '';
+  return (
+    name === 'QuotaExceededError' ||
+    name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    code === 22 ||
+    code === 1014 ||
+    msg.includes('quota')
+  );
+}
+
+export function persistSavedProjects(
+  projects: SavedStageProject[],
+  storage?: Pick<Storage, 'setItem'>
+): PersistProjectsResult {
   try {
+    const target = storage ?? localStorage;
     const sorted = [...projects].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-    localStorage.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(sorted));
-  } catch {
-    // ignore quota errors
+    target.setItem(PROJECTS_STORAGE_KEY, JSON.stringify(sorted));
+    return { ok: true, quotaExceeded: false };
+  } catch (err) {
+    return { ok: false, quotaExceeded: isQuotaError(err) };
   }
 }
 
-export function upsertSavedProject(project: SavedStageProject): SavedStageProject[] {
-  const existing = loadSavedProjects();
+export function upsertSavedProjectSafe(
+  project: SavedStageProject,
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+): UpsertSavedProjectResult {
+  const existing = storage
+    ? (() => {
+        try {
+          const raw = storage.getItem(PROJECTS_STORAGE_KEY);
+          if (!raw) return [];
+          const parsed = JSON.parse(raw);
+          return Array.isArray(parsed)
+            ? (parsed as SavedStageProject[]).filter(
+                (p) => p && typeof p.id === 'string' && Array.isArray(p.blocks)
+              )
+            : [];
+        } catch {
+          return [];
+        }
+      })()
+    : loadSavedProjects();
   const next = existing.filter((p) => p.id !== project.id);
   next.unshift(project);
-  persistSavedProjects(next);
-  setStoredActiveProjectId(project.id);
-  return next;
+  const result = persistSavedProjects(next, storage);
+  if (result.ok) {
+    if (storage) {
+      try {
+        storage.setItem(ACTIVE_PROJECT_ID_KEY, project.id);
+      } catch {
+        // ignore active id write error when list write succeeded
+      }
+    } else {
+      setStoredActiveProjectId(project.id);
+    }
+  }
+  return {
+    projects: next,
+    ok: result.ok,
+    quotaExceeded: result.quotaExceeded,
+  };
+}
+
+export function upsertSavedProject(project: SavedStageProject): SavedStageProject[] {
+  return upsertSavedProjectSafe(project).projects;
 }
 
 export function deleteSavedProject(projectId: string): SavedStageProject[] {

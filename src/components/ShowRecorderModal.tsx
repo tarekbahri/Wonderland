@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { useI18n } from '../i18n/I18nContext';
+import type { AppLanguage } from '../i18n/translations';
 import { formatRecordingClock, pickSupportedVideoFormat } from '../utils/showRecorder';
 
 interface ShowRecorderModalProps {
@@ -22,6 +23,81 @@ interface ShowRecorderModalProps {
   onCaptureSnapshot: (scale: 1 | 2) => void;
 }
 
+const RECORDER_COPY: Record<
+  AppLanguage,
+  {
+    title: string;
+    closeAria: string;
+    videoTitle: string;
+    includeAudio: string;
+    hideHud: string;
+    bitrate: string;
+    stopSave: string;
+    startRec: string;
+    snapshotTitle: string;
+    snapshotDesc: string;
+    hdBtn: string;
+    uhdBtn: string;
+  }
+> = {
+  en: {
+    title: 'Show Recorder & Render Export',
+    closeAria: 'Close Recorder',
+    videoTitle: 'Clean 3D Video Capture',
+    includeAudio: 'Include track / mic audio',
+    hideHud: 'Auto-hide Builder HUD while recording',
+    bitrate: 'Video Bitrate',
+    stopSave: 'STOP & SAVE VIDEO',
+    startRec: 'START RECORDING',
+    snapshotTitle: 'Clean Stage Render Snapshot (PNG)',
+    snapshotDesc: 'Captures directly from the 3D WebGL frame with zero UI overlays, ready for client pitches.',
+    hdBtn: 'HD Render (1×)',
+    uhdBtn: 'Hi-Res 4K (2×)',
+  },
+  fr: {
+    title: 'Enregistreur vidéo & Rendu client',
+    closeAria: 'Fermer l’enregistreur',
+    videoTitle: 'Capture vidéo 3D propre',
+    includeAudio: 'Inclure l’audio du morceau / micro',
+    hideHud: 'Masquer l’interface pendant l’enregistrement',
+    bitrate: 'Qualité vidéo',
+    stopSave: 'ARRÊTER & ENREGISTRER',
+    startRec: 'DÉMARRER L’ENREGISTREMENT',
+    snapshotTitle: 'Capture rendu scène sans interface (PNG)',
+    snapshotDesc: 'Capture directe du rendu 3D WebGL sans boutons superposés, prête pour vos présentations clients.',
+    hdBtn: 'Rendu HD (1×)',
+    uhdBtn: 'Rendu 4K (2×)',
+  },
+  de: {
+    title: 'Show-Recorder & Render-Export',
+    closeAria: 'Recorder schließen',
+    videoTitle: 'Saubere 3D-Videoaufnahme',
+    includeAudio: 'Track- / Mikrofon-Audio einbinden',
+    hideHud: 'Builder-HUD während Aufnahme ausblenden',
+    bitrate: 'Video-Bitrate',
+    stopSave: 'STOPP & VIDEO SPEICHERN',
+    startRec: 'AUFNAHME STARTEN',
+    snapshotTitle: 'Sauberer Bühnen-Snapshot (PNG)',
+    snapshotDesc: 'Erfasst direkt aus dem 3D-WebGL-Frame ohne störende Menüs – ideal für Kundenpräsentationen.',
+    hdBtn: 'HD-Render (1×)',
+    uhdBtn: '4K-Render (2×)',
+  },
+  ar: {
+    title: 'تسجيل العرض وصور رندر للعملاء',
+    closeAria: 'إغلاق مسجّل العرض',
+    videoTitle: 'تسجيل فيديو 3D نظيف',
+    includeAudio: 'تضمين صوت الأغنية / المايك',
+    hideHud: 'إخفاء أزرار الواجهة أثناء التسجيل',
+    bitrate: 'جودة الفيديو',
+    stopSave: 'إيقاف وحفظ الفيديو',
+    startRec: 'بدء تسجيل الفيديو',
+    snapshotTitle: 'صورة رندر نظيفة بلا أزرار (PNG)',
+    snapshotDesc: 'يلتقط صورة صافية مباشرة من مشهد الـ3D مع الإضاءة والليزر جاهزة للعملاء.',
+    hdBtn: 'صورة HD (1×)',
+    uhdBtn: 'صورة 4K (2×)',
+  },
+};
+
 export const ShowRecorderModal: React.FC<ShowRecorderModalProps> = ({
   open,
   isRecording,
@@ -34,7 +110,7 @@ export const ShowRecorderModal: React.FC<ShowRecorderModalProps> = ({
   onCaptureSnapshot,
 }) => {
   const { language } = useI18n();
-  const isAr = language === 'ar';
+  const copy = RECORDER_COPY[language] ?? RECORDER_COPY.en;
   const [includeAudio, setIncludeAudio] = useState(true);
   const [hideHud, setHideHud] = useState(true);
   const [bitrateMbps, setBitrateMbps] = useState<number>(10);
@@ -47,7 +123,8 @@ export const ShowRecorderModal: React.FC<ShowRecorderModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Show Video Recorder & Snapshot Render"
+      aria-label={copy.title}
+      dir={language === 'ar' ? 'rtl' : 'ltr'}
       className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3 sm:p-6"
       onClick={onClose}
     >
@@ -58,12 +135,12 @@ export const ShowRecorderModal: React.FC<ShowRecorderModalProps> = ({
         <div className="px-5 py-3.5 border-b border-white/10 bg-[#0d1422] flex items-center justify-between gap-3">
           <h2 className="font-display text-base font-bold text-white flex items-center gap-2">
             <Video className="w-4 h-4 text-rose-400 shrink-0" />
-            <span>{isAr ? 'تسجيل العرض وصور رندر للعملاء' : 'Show Recorder & Render Export'}</span>
+            <span>{copy.title}</span>
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Recorder"
+            aria-label={copy.closeAria}
             className="h-8 w-8 rounded-lg bg-white/8 hover:bg-rose-500/25 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -75,7 +152,7 @@ export const ShowRecorderModal: React.FC<ShowRecorderModalProps> = ({
           <div className="rounded-lg bg-[#0f1625] border border-white/10 p-4 flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-display font-bold uppercase tracking-wider text-slate-200">
-                {isAr ? 'تسجيل فيديو 3D نظيف' : 'Clean 3D Video Capture'}
+                {copy.videoTitle}
               </span>
               <span dir="ltr" className="text-[10.5px] font-mono-tabular text-cyan-300">
                 .{fmt.extension.toUpperCase()} · 30fps
@@ -84,7 +161,7 @@ export const ShowRecorderModal: React.FC<ShowRecorderModalProps> = ({
 
             <div className="flex flex-col gap-2 text-xs text-slate-300">
               <label className="flex items-center justify-between cursor-pointer">
-                <span>{isAr ? 'تضمين صوت الأغنية / المايك' : 'Include track / mic audio'}</span>
+                <span>{copy.includeAudio}</span>
                 <input
                   type="checkbox"
                   checked={includeAudio}
@@ -94,7 +171,7 @@ export const ShowRecorderModal: React.FC<ShowRecorderModalProps> = ({
                 />
               </label>
               <label className="flex items-center justify-between cursor-pointer">
-                <span>{isAr ? 'إخفاء أزرار الواجهة أثناء التسجيل' : 'Auto-hide Builder HUD while recording'}</span>
+                <span>{copy.hideHud}</span>
                 <input
                   type="checkbox"
                   checked={hideHud}
@@ -104,8 +181,8 @@ export const ShowRecorderModal: React.FC<ShowRecorderModalProps> = ({
                 />
               </label>
               <div className="flex items-center justify-between gap-2 pt-1">
-                <span>{isAr ? 'جودة الفيديو' : 'Video Bitrate'}</span>
-                <div className="flex items-center gap-1">
+                <span>{copy.bitrate}</span>
+                <div className="flex items-center gap-1" dir="ltr">
                   {[
                     { mbps: 5, label: '720p' },
                     { mbps: 10, label: '1080p' },
@@ -137,7 +214,7 @@ export const ShowRecorderModal: React.FC<ShowRecorderModalProps> = ({
               >
                 <Square className="w-3.5 h-3.5 fill-current" />
                 <span>
-                  {isAr ? 'إيقاف وحفظ الفيديو' : 'STOP & SAVE VIDEO'} ({formatRecordingClock(recordingSeconds)})
+                  {copy.stopSave} ({formatRecordingClock(recordingSeconds)})
                 </span>
               </button>
             ) : (
@@ -150,7 +227,7 @@ export const ShowRecorderModal: React.FC<ShowRecorderModalProps> = ({
                 className="w-full h-10 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-display font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
               >
                 <CircleDot className="w-4 h-4" />
-                <span>{isAr ? 'بدء تسجيل الفيديو' : 'START RECORDING'}</span>
+                <span>{copy.startRec}</span>
               </button>
             )}
           </div>
@@ -159,27 +236,23 @@ export const ShowRecorderModal: React.FC<ShowRecorderModalProps> = ({
           <div className="rounded-lg bg-[#0f1625] border border-white/10 p-4 flex flex-col gap-2.5">
             <span className="text-xs font-display font-bold uppercase tracking-wider text-slate-200 flex items-center gap-1.5">
               <Camera className="w-3.5 h-3.5 text-cyan-400" />
-              <span>{isAr ? 'صورة رندر نظيفة بلا أزرار (PNG)' : 'Clean Stage Render Snapshot (PNG)'}</span>
+              <span>{copy.snapshotTitle}</span>
             </span>
-            <p className="text-[11px] text-slate-400">
-              {isAr
-                ? 'يلتقط صورة صافية مباشرة من مشهد الـ3D مع الإضاءة والليزر جاهزة للعملاء.'
-                : 'Captures directly from the 3D WebGL frame with zero UI overlays, ready for client pitches.'}
-            </p>
+            <p className="text-[11px] text-slate-400">{copy.snapshotDesc}</p>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => onCaptureSnapshot(1)}
                 className="h-9 rounded-lg bg-white/8 hover:bg-white/16 border border-white/15 text-white text-xs font-bold cursor-pointer"
               >
-                {isAr ? 'صورة HD (1×)' : 'HD Render (1×)'}
+                {copy.hdBtn}
               </button>
               <button
                 type="button"
                 onClick={() => onCaptureSnapshot(2)}
                 className="h-9 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold cursor-pointer"
               >
-                {isAr ? 'صورة 4K (2×)' : 'Hi-Res 4K (2×)'}
+                {copy.uhdBtn}
               </button>
             </div>
           </div>

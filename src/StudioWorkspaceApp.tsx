@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Flame, Home, Plus, Sparkles, X } from 'lucide-react';
 import { AmbientBuilderAudio } from './audio/AmbientBuilderAudio';
 import { AudioEngine } from './audio/AudioEngine';
@@ -18,8 +18,8 @@ import { AppSettingsDrawer, type AppSettingsTab } from './components/AppSettings
 import { BuilderOverlay, type CatalogFocusRequest } from './components/BuilderOverlay';
 import { CameraBar } from './components/CameraBar';
 import { CinemaPathPanel } from './components/CinemaPathPanel';
+import { ChunkLoadBoundary } from './components/ChunkLoadBoundary';
 import { DualScreenModal } from './components/DualScreenModal';
-import { EquipmentCatalogBookModal } from './components/EquipmentCatalogBookModal';
 import { FxRigSetupOverlay } from './components/FxRigSetupOverlay';
 import { HomeDashboardModal } from './components/HomeDashboardModal';
 import { IntroSplashScreen } from './components/IntroSplashScreen';
@@ -28,12 +28,8 @@ import {
   ProjectManagerModal,
   type ProjectModalTab,
 } from './components/ProjectManagerModal';
-import { StageSetsModal } from './components/StageSetsModal';
-import { TimecodeTimelineModal } from './components/TimecodeTimelineModal';
-import { StagePlotModal } from './components/StagePlotModal';
-import { MidiMapperModal } from './components/MidiMapperModal';
-import { ShowRecorderModal } from './components/ShowRecorderModal';
 import { TopBar } from './components/TopBar';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 import { useI18n } from './i18n/I18nContext';
 import { useWakeLock } from './hooks/useWakeLock';
 import {
@@ -139,7 +135,7 @@ import {
   normalizeSavedProject,
   parseImportedProjectJson,
   setStoredActiveProjectId,
-  upsertSavedProject,
+  upsertSavedProjectSafe,
 } from './utils/projectStorage';
 import {
   enterLiveScreenMode,
@@ -183,6 +179,37 @@ import {
   type VoxelBlock,
 } from './types/stage';
 
+const StageSetsModal = lazyWithRetry(
+  () => import('./components/StageSetsModal').then((m) => ({ default: m.StageSetsModal })),
+  'stage-sets-modal'
+);
+const EquipmentCatalogBookModal = lazyWithRetry(
+  () =>
+    import('./components/EquipmentCatalogBookModal').then((m) => ({
+      default: m.EquipmentCatalogBookModal,
+    })),
+  'catalog-book-modal'
+);
+const TimecodeTimelineModal = lazyWithRetry(
+  () =>
+    import('./components/TimecodeTimelineModal').then((m) => ({
+      default: m.TimecodeTimelineModal,
+    })),
+  'timecode-timeline-modal'
+);
+const StagePlotModal = lazyWithRetry(
+  () => import('./components/StagePlotModal').then((m) => ({ default: m.StagePlotModal })),
+  'stage-plot-modal'
+);
+const MidiMapperModal = lazyWithRetry(
+  () => import('./components/MidiMapperModal').then((m) => ({ default: m.MidiMapperModal })),
+  'midi-mapper-modal'
+);
+const ShowRecorderModal = lazyWithRetry(
+  () => import('./components/ShowRecorderModal').then((m) => ({ default: m.ShowRecorderModal })),
+  'show-recorder-modal'
+);
+
 
 export interface StudioWorkspaceAppProps {
   initialMode: AppMode;
@@ -211,7 +238,7 @@ export function StudioWorkspaceApp({
   appTheme,
   onChangeAppTheme,
 }: StudioWorkspaceAppProps) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const isAutostart = useMemo(() => {
     if (typeof window === 'undefined') return false;
     return new URLSearchParams(window.location.search).get('autostart') === '1';
@@ -972,8 +999,20 @@ export function StudioWorkspaceApp({
                 },
                 msg.project?.name || 'Synced Stage'
               );
-              const updated = upsertSavedProject(incoming);
-              setSavedProjects(updated);
+              const saveRes = upsertSavedProjectSafe(incoming);
+              setSavedProjects(saveRes.projects);
+              if (!saveRes.ok && saveRes.quotaExceeded) {
+                flashStatus(
+                  language === 'ar'
+                    ? 'مساحة حفظ المتصفح ممتلئة — صدّر المشروع كملف JSON حتى لا يضيع'
+                    : language === 'fr'
+                      ? 'Stockage navigateur saturé — exportez en fichier .beyond3d.json'
+                      : language === 'de'
+                        ? 'Browser-Speicher voll — Projekt als .beyond3d.json exportieren'
+                        : 'Browser storage full — export project as .beyond3d.json to keep changes',
+                  5200
+                );
+              }
               if (msg.autoApply !== false) {
                 setBlocks(incoming.blocks);
                 setStageConfig(incoming.stageConfig);
@@ -3192,15 +3231,55 @@ export function StudioWorkspaceApp({
     setProjectModalOpen(true);
   }, []);
 
+  const warnStorageFailure = useCallback(
+    (quotaExceeded: boolean) => {
+      if (language === 'ar') {
+        flashStatus(
+          quotaExceeded
+            ? 'مساحة حفظ المتصفح ممتلئة! احذف مشروعاً قديماً أو صدّر هذا المشروع كملف .beyond3d.json'
+            : 'تعذّر الحفظ في ذاكرة المتصفح — يمكنك التصدير كملف .beyond3d.json',
+          5600
+        );
+      } else if (language === 'fr') {
+        flashStatus(
+          quotaExceeded
+            ? 'Stockage navigateur saturé ! Supprimez un ancien projet ou exportez en .beyond3d.json'
+            : 'Sauvegarde navigateur impossible — utilisez l’export .beyond3d.json',
+          5600
+        );
+      } else if (language === 'de') {
+        flashStatus(
+          quotaExceeded
+            ? 'Browser-Speicher voll! Altes Projekt löschen oder als .beyond3d.json exportieren'
+            : 'Speichern im Browser fehlgeschlagen — bitte als .beyond3d.json exportieren',
+          5600
+        );
+      } else {
+        flashStatus(
+          quotaExceeded
+            ? 'Browser storage full! Delete an old project or export as .beyond3d.json'
+            : 'Unable to persist to browser storage — export as .beyond3d.json',
+          5600
+        );
+      }
+    },
+    [flashStatus, language]
+  );
+
   const handleSaveProject = useCallback(
     (name: string, overwriteActive: boolean) => {
       const targetId =
         overwriteActive && activeProjectId ? activeProjectId : createProjectId();
       const snapshot = buildCurrentProjectSnapshot(name, targetId);
-      const updated = upsertSavedProject(snapshot);
-      setSavedProjects(updated);
+      const saveRes = upsertSavedProjectSafe(snapshot);
+      setSavedProjects(saveRes.projects);
       setActiveProjectId(snapshot.id);
       setProjectModalOpen(false);
+
+      if (!saveRes.ok) {
+        warnStorageFailure(saveRes.quotaExceeded);
+        return;
+      }
 
       if (dualStatusRef.current === 'connected') {
         peerManagerRef.current?.send({
@@ -3225,7 +3304,7 @@ export function StudioWorkspaceApp({
         flashStatus(`Saved "${snapshot.name}" (${snapshot.blocks.length} items)`);
       }
     },
-    [activeProjectId, buildCurrentProjectSnapshot, flashStatus]
+    [activeProjectId, buildCurrentProjectSnapshot, flashStatus, warnStorageFailure]
   );
 
   const handleLoadProject = useCallback(
@@ -3279,8 +3358,8 @@ export function StudioWorkspaceApp({
             )
           : activeSaved ?? savedProjectsRef.current[0] ?? buildCurrentProjectSnapshot(nameDraft || 'Custom Stage');
 
-      const updated = upsertSavedProject(snapshot);
-      setSavedProjects(updated);
+      const saveRes = upsertSavedProjectSafe(snapshot);
+      setSavedProjects(saveRes.projects);
       setActiveProjectId(snapshot.id);
 
       peerManagerRef.current?.send({
@@ -3297,9 +3376,13 @@ export function StudioWorkspaceApp({
       });
 
       setProjectModalOpen(false);
-      flashStatus(`Syncing "${snapshot.name}" to Remote...`, 3000);
+      if (!saveRes.ok) {
+        warnStorageFailure(saveRes.quotaExceeded);
+      } else {
+        flashStatus(`Syncing "${snapshot.name}" to Remote...`, 3000);
+      }
     },
-    [buildCurrentProjectSnapshot, flashStatus]
+    [buildCurrentProjectSnapshot, flashStatus, warnStorageFailure]
   );
 
   const handleDeleteProject = useCallback(
@@ -3338,13 +3421,17 @@ export function StudioWorkspaceApp({
     async (file: File) => {
       const text = await file.text();
       const imported = parseImportedProjectJson(text, file.name);
-      const updated = upsertSavedProject(imported);
-      setSavedProjects(updated);
+      const saveRes = upsertSavedProjectSafe(imported);
+      setSavedProjects(saveRes.projects);
       applyProjectToWorkspace(imported);
       setProjectModalOpen(false);
-      flashStatus(`Imported "${imported.name}" (${imported.blocks.length} items)`);
+      if (!saveRes.ok) {
+        warnStorageFailure(saveRes.quotaExceeded);
+      } else {
+        flashStatus(`Imported "${imported.name}" (${imported.blocks.length} items)`);
+      }
     },
-    [applyProjectToWorkspace, flashStatus]
+    [applyProjectToWorkspace, flashStatus, warnStorageFailure]
   );
 
   const handleStartDisplayHost = useCallback(() => {
@@ -4747,22 +4834,32 @@ export function StudioWorkspaceApp({
         }}
       />
 
-      <StageSetsModal
-        open={stageSetsModalOpen}
-        currentBlockCount={blocks.length}
-        customSets={customStageSets}
-        savedProjects={savedProjects}
-        activeProjectId={activeProjectId}
-        onClose={() => setStageSetsModalOpen(false)}
-        onSelectTemplate={handleSelectStageTemplate}
-        onSelectCustomSet={handleSelectCustomStageSet}
-        onImportCustomSet={handleImportCustomStageSet}
-        onDeleteCustomSet={handleDeleteCustomStageSet}
-        onExportTemplate={handleExportStageTemplate}
-        onExportCustomSet={handleExportCustomStageSet}
-        onExportSavedProject={handleExportSavedProjectAsStageSet}
-        onSelectSavedProject={handleLoadProject}
-      />
+      {stageSetsModalOpen && (
+        <ChunkLoadBoundary
+          appTheme={appTheme}
+          quietModalFallback
+          onBack={() => setStageSetsModalOpen(false)}
+        >
+          <Suspense fallback={null}>
+            <StageSetsModal
+              open={stageSetsModalOpen}
+              currentBlockCount={blocks.length}
+              customSets={customStageSets}
+              savedProjects={savedProjects}
+              activeProjectId={activeProjectId}
+              onClose={() => setStageSetsModalOpen(false)}
+              onSelectTemplate={handleSelectStageTemplate}
+              onSelectCustomSet={handleSelectCustomStageSet}
+              onImportCustomSet={handleImportCustomStageSet}
+              onDeleteCustomSet={handleDeleteCustomStageSet}
+              onExportTemplate={handleExportStageTemplate}
+              onExportCustomSet={handleExportCustomStageSet}
+              onExportSavedProject={handleExportSavedProjectAsStageSet}
+              onSelectSavedProject={handleLoadProject}
+            />
+          </Suspense>
+        </ChunkLoadBoundary>
+      )}
 
       <CinemaPathPanel
         isOpen={camPathModalOpen}
@@ -4832,28 +4929,38 @@ export function StudioWorkspaceApp({
         }}
       />
 
-      <EquipmentCatalogBookModal
-        open={catalogBookOpen}
-        appTheme={appTheme}
-        onClose={() => setCatalogBookOpen(false)}
-        onSelectPiece={(piece) => {
-          setCatalogBookOpen(false);
-          setSelectedBlockType(piece);
-          setEraserMode(false);
-          setSelectMode(false);
-          const meta = CATALOG_ITEMS.find((item) => item.type === piece);
-          if (meta) {
-            setCatalogFocusRequest((prev) => ({
-              seq: (prev?.seq ?? 0) + 1,
-              category: meta.category,
-              subGroup: meta.subGroup ?? 'All',
-              openLibrary: false,
-              searchQuery: '',
-            }));
-          }
-          handleChangeMode('builder');
-        }}
-      />
+      {catalogBookOpen && (
+        <ChunkLoadBoundary
+          appTheme={appTheme}
+          quietModalFallback
+          onBack={() => setCatalogBookOpen(false)}
+        >
+          <Suspense fallback={null}>
+            <EquipmentCatalogBookModal
+              open={catalogBookOpen}
+              appTheme={appTheme}
+              onClose={() => setCatalogBookOpen(false)}
+              onSelectPiece={(piece) => {
+                setCatalogBookOpen(false);
+                setSelectedBlockType(piece);
+                setEraserMode(false);
+                setSelectMode(false);
+                const meta = CATALOG_ITEMS.find((item) => item.type === piece);
+                if (meta) {
+                  setCatalogFocusRequest((prev) => ({
+                    seq: (prev?.seq ?? 0) + 1,
+                    category: meta.category,
+                    subGroup: meta.subGroup ?? 'All',
+                    openLibrary: false,
+                    searchQuery: '',
+                  }));
+                }
+                handleChangeMode('builder');
+              }}
+            />
+          </Suspense>
+        </ChunkLoadBoundary>
+      )}
 
       <AppSettingsDrawer
         open={settingsDrawerOpen}
@@ -4917,87 +5024,130 @@ export function StudioWorkspaceApp({
         onOpenMidi={() => setMidiOpen(true)}
       />
 
-      <TimecodeTimelineModal
-        open={timecodeOpen}
-        show={timecodeShow}
-        blocks={blocks}
-        consoleState={consoleState}
-        ledUseMedia={ledConfig.useMedia}
-        playheadSec={timecodePlayhead}
-        isPlaying={timecodePlaying}
-        loopEnabled={timecodeLoop}
-        syncWithTrack={timecodeSyncTrack}
-        hasAudioTrack={audioStatus.source === 'file'}
-        trackName={audioStatus.trackName}
-        waveformBars={waveformBars}
-        onClose={() => setTimecodeOpen(false)}
-        onChangeShow={setTimecodeShow}
-        onPlayPause={handleTimelinePlayPause}
-        onStop={handleTimelineStop}
-        onSeek={handleTimelineSeek}
-        onToggleLoop={() => setTimecodeLoop((v) => !v)}
-        onToggleSyncWithTrack={() => setTimecodeSyncTrack((v) => !v)}
-        onFireCueNow={executeTimelineCue}
-        onPreviewPatch={handlePreviewTimelinePatch}
-        onQuickPlacePyro={handleQuickPlacePyroStage}
-      />
+      {timecodeOpen && (
+        <ChunkLoadBoundary
+          appTheme={appTheme}
+          quietModalFallback
+          onBack={() => setTimecodeOpen(false)}
+        >
+          <Suspense fallback={null}>
+            <TimecodeTimelineModal
+              open={timecodeOpen}
+              show={timecodeShow}
+              blocks={blocks}
+              consoleState={consoleState}
+              ledUseMedia={ledConfig.useMedia}
+              playheadSec={timecodePlayhead}
+              isPlaying={timecodePlaying}
+              loopEnabled={timecodeLoop}
+              syncWithTrack={timecodeSyncTrack}
+              hasAudioTrack={audioStatus.source === 'file'}
+              trackName={audioStatus.trackName}
+              waveformBars={waveformBars}
+              onClose={() => setTimecodeOpen(false)}
+              onChangeShow={setTimecodeShow}
+              onPlayPause={handleTimelinePlayPause}
+              onStop={handleTimelineStop}
+              onSeek={handleTimelineSeek}
+              onToggleLoop={() => setTimecodeLoop((v) => !v)}
+              onToggleSyncWithTrack={() => setTimecodeSyncTrack((v) => !v)}
+              onFireCueNow={executeTimelineCue}
+              onPreviewPatch={handlePreviewTimelinePatch}
+              onQuickPlacePyro={handleQuickPlacePyroStage}
+            />
+          </Suspense>
+        </ChunkLoadBoundary>
+      )}
 
-      <StagePlotModal
-        open={stagePlotOpen}
-        blocks={blocks}
-        projectName={activeProjectName || 'BEYOND3D Mainstage'}
-        djName={consoleState.logoLasText || 'BEYOND3D'}
-        onClose={() => setStagePlotOpen(false)}
-      />
+      {stagePlotOpen && (
+        <ChunkLoadBoundary
+          appTheme={appTheme}
+          quietModalFallback
+          onBack={() => setStagePlotOpen(false)}
+        >
+          <Suspense fallback={null}>
+            <StagePlotModal
+              open={stagePlotOpen}
+              blocks={blocks}
+              projectName={activeProjectName || 'BEYOND3D Mainstage'}
+              djName={consoleState.logoLasText || 'BEYOND3D'}
+              onClose={() => setStagePlotOpen(false)}
+            />
+          </Suspense>
+        </ChunkLoadBoundary>
+      )}
 
-      <MidiMapperModal
-        open={midiOpen}
-        connectedDevices={midiDevices}
-        midiError={midiError}
-        midiConnected={midiConnected}
-        bindings={midiBindings}
-        learningAction={midiLearningAction}
-        lastMidiMessageLabel={lastMidiLabel}
-        onClose={() => {
-          setMidiLearningAction(null);
-          setMidiOpen(false);
-        }}
-        onConnectMidi={() => {
-          void handleConnectMidi();
-        }}
-        onStartLearn={setMidiLearningAction}
-        onResetDefaults={() => {
-          setMidiBindings(DEFAULT_MIDI_BINDINGS.map((b) => ({ ...b })));
-          setMidiLearningAction(null);
-          flashStatus('MIDI mappings reset to defaults');
-        }}
-        onTestAction={(action) => {
-          if (action === 'strobe_hold') {
-            runMidiAction(action, 1, false);
-            const tid = window.setTimeout(() => runMidiAction(action, 0, true), 650);
-            timecodeBurstTimersRef.current.push(tid);
-          } else {
-            runMidiAction(action, 0.85, false);
-          }
-          flashStatus(`Tested MIDI: ${action.replace(/_/g, ' ')}`);
-        }}
-      />
+      {midiOpen && (
+        <ChunkLoadBoundary
+          appTheme={appTheme}
+          quietModalFallback
+          onBack={() => {
+            setMidiLearningAction(null);
+            setMidiOpen(false);
+          }}
+        >
+          <Suspense fallback={null}>
+            <MidiMapperModal
+              open={midiOpen}
+              connectedDevices={midiDevices}
+              midiError={midiError}
+              midiConnected={midiConnected}
+              bindings={midiBindings}
+              learningAction={midiLearningAction}
+              lastMidiMessageLabel={lastMidiLabel}
+              onClose={() => {
+                setMidiLearningAction(null);
+                setMidiOpen(false);
+              }}
+              onConnectMidi={() => {
+                void handleConnectMidi();
+              }}
+              onStartLearn={setMidiLearningAction}
+              onResetDefaults={() => {
+                setMidiBindings(DEFAULT_MIDI_BINDINGS.map((b) => ({ ...b })));
+                setMidiLearningAction(null);
+                flashStatus('MIDI mappings reset to defaults');
+              }}
+              onTestAction={(action) => {
+                if (action === 'strobe_hold') {
+                  runMidiAction(action, 1, false);
+                  const tid = window.setTimeout(() => runMidiAction(action, 0, true), 650);
+                  timecodeBurstTimersRef.current.push(tid);
+                } else {
+                  runMidiAction(action, 0.85, false);
+                }
+                flashStatus(`Tested MIDI: ${action.replace(/_/g, ' ')}`);
+              }}
+            />
+          </Suspense>
+        </ChunkLoadBoundary>
+      )}
 
-      <ShowRecorderModal
-        open={recorderOpen}
-        isRecording={isRecording}
-        recordingSeconds={recordingSeconds}
-        lastSavedMessage={recorderLastMsg}
-        errorMessage={recorderError}
-        onClose={() => setRecorderOpen(false)}
-        onStartRecording={handleStartRecording}
-        onStopRecording={() => {
-          void handleStopRecording();
-        }}
-        onCaptureSnapshot={(scale) => {
-          void handleCaptureSnapshot(scale);
-        }}
-      />
+      {recorderOpen && (
+        <ChunkLoadBoundary
+          appTheme={appTheme}
+          quietModalFallback
+          onBack={() => setRecorderOpen(false)}
+        >
+          <Suspense fallback={null}>
+            <ShowRecorderModal
+              open={recorderOpen}
+              isRecording={isRecording}
+              recordingSeconds={recordingSeconds}
+              lastSavedMessage={recorderLastMsg}
+              errorMessage={recorderError}
+              onClose={() => setRecorderOpen(false)}
+              onStartRecording={handleStartRecording}
+              onStopRecording={() => {
+                void handleStopRecording();
+              }}
+              onCaptureSnapshot={(scale) => {
+                void handleCaptureSnapshot(scale);
+              }}
+            />
+          </Suspense>
+        </ChunkLoadBoundary>
+      )}
 
 
       {showIntro && (

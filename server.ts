@@ -27,11 +27,8 @@ const feedbackRateLimiter = new SlidingWindowRateLimiter(20, 60_000);
 const adminApiRateLimiter = new SlidingWindowRateLimiter(90, 60_000);
 
 function getClientKey(req: Request): string {
-  const forwarded = req.headers['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.trim()) {
-    return forwarded.split(',')[0].trim();
-  }
-  return req.socket.remoteAddress || 'unknown';
+  const ip = typeof req.ip === 'string' && req.ip.trim() ? req.ip.trim() : '';
+  return ip || req.socket.remoteAddress || 'unknown';
 }
 
 function setNoStore(res: Response): void {
@@ -50,6 +47,7 @@ function requireAdminSession(req: Request, res: Response): string | null {
 
 async function startServer(): Promise<void> {
   const app = express();
+  app.set('trust proxy', 1);
   const httpServer = http.createServer(app);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '16kb' }));
