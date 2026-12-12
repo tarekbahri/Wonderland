@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  createAdaptiveQualityState,
   detectDevicePerformanceProfile,
   shouldKeepLoopAwake,
+  stepAdaptiveQualityState,
   type RenderDemandState,
 } from './renderScheduler.ts';
 
@@ -111,3 +113,26 @@ test('shouldKeepLoopAwake sleeps when static in Builder/Blackout and wakes on ac
   assert.equal(shouldKeepLoopAwake(baseDemand({ ledVideoPlaying: true })), true);
   assert.equal(shouldKeepLoopAwake(baseDemand({ nowMs: 1000, awakeUntilMs: 1500 })), true);
 });
+
+test('stepAdaptiveQualityState degrades DPR, bloom, and shadows under load and recovers when FPS stabilizes', () => {
+  const state = createAdaptiveQualityState();
+
+  // Sustained slow frames (~20fps -> 50ms) trigger DPR -> bloom -> shadows/fog step-downs
+  for (let i = 0; i < 200; i++) {
+    stepAdaptiveQualityState(state, 50, { isSoftwareGl: false, canDowngradeDpr: true });
+  }
+  assert.equal(state.dprDowngraded, true);
+  assert.equal(state.bloomBypassed, true);
+  assert.equal(state.shadowsBypassed, true);
+  assert.equal(state.fogBypassed, true);
+
+  // Sustained fast frames (~60fps -> 16ms) recover fog/shadows -> bloom -> DPR step by step
+  for (let i = 0; i < 620; i++) {
+    stepAdaptiveQualityState(state, 16, { isSoftwareGl: false, canDowngradeDpr: true });
+  }
+  assert.equal(state.fogBypassed, false);
+  assert.equal(state.shadowsBypassed, false);
+  assert.equal(state.bloomBypassed, false);
+  assert.equal(state.dprDowngraded, false);
+});
+

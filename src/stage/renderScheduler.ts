@@ -135,3 +135,97 @@ export function shouldKeepLoopAwake(state: RenderDemandState): boolean {
     state.nowMs < state.awakeUntilMs
   );
 }
+
+export interface AdaptiveQualityState {
+  avgFrameMs: number;
+  slowStreak: number;
+  fastStreak: number;
+  dprDowngraded: boolean;
+  bloomBypassed: boolean;
+  shadowsBypassed: boolean;
+  fogBypassed: boolean;
+}
+
+export interface AdaptiveQualityStepResult {
+  dprChanged: boolean;
+  shadowsChanged: boolean;
+}
+
+export function createAdaptiveQualityState(): AdaptiveQualityState {
+  return {
+    avgFrameMs: 16.7,
+    slowStreak: 0,
+    fastStreak: 0,
+    dprDowngraded: false,
+    bloomBypassed: false,
+    shadowsBypassed: false,
+    fogBypassed: false,
+  };
+}
+
+export function stepAdaptiveQualityState(
+  state: AdaptiveQualityState,
+  rawDeltaMs: number,
+  options: { isSoftwareGl: boolean; canDowngradeDpr: boolean }
+): AdaptiveQualityStepResult {
+  const result: AdaptiveQualityStepResult = {
+    dprChanged: false,
+    shadowsChanged: false,
+  };
+  if (rawDeltaMs <= 0 || rawDeltaMs >= 160) {
+    return result;
+  }
+
+  state.avgFrameMs = state.avgFrameMs * 0.9 + rawDeltaMs * 0.1;
+
+  if (state.avgFrameMs > 35) {
+    state.slowStreak++;
+    state.fastStreak = 0;
+
+    if (
+      state.slowStreak > 45 &&
+      !state.dprDowngraded &&
+      !options.isSoftwareGl &&
+      options.canDowngradeDpr
+    ) {
+      state.dprDowngraded = true;
+      state.slowStreak = 0;
+      result.dprChanged = true;
+    } else if (state.slowStreak > 55 && !state.bloomBypassed) {
+      state.bloomBypassed = true;
+      state.slowStreak = 0;
+    } else if (state.slowStreak > 65 && (!state.shadowsBypassed || !state.fogBypassed)) {
+      if (!state.shadowsBypassed) {
+        state.shadowsBypassed = true;
+        result.shadowsChanged = true;
+      }
+      state.fogBypassed = true;
+      state.slowStreak = 0;
+    }
+  } else if (state.avgFrameMs < 19) {
+    state.slowStreak = 0;
+    state.fastStreak++;
+
+    if (state.fastStreak > 180) {
+      state.fastStreak = 0;
+      if (state.fogBypassed || state.shadowsBypassed) {
+        state.fogBypassed = false;
+        if (state.shadowsBypassed) {
+          state.shadowsBypassed = false;
+          result.shadowsChanged = true;
+        }
+      } else if (state.bloomBypassed) {
+        state.bloomBypassed = false;
+      } else if (state.dprDowngraded) {
+        state.dprDowngraded = false;
+        result.dprChanged = true;
+      }
+    }
+  } else {
+    state.slowStreak = Math.max(0, state.slowStreak - 1);
+    state.fastStreak = 0;
+  }
+
+  return result;
+}
+

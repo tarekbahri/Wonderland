@@ -31,7 +31,9 @@ import {
 import { TopBar } from './components/TopBar';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { useI18n } from './i18n/I18nContext';
+import { useShowRecorder } from './hooks/useShowRecorder';
 import { useWakeLock } from './hooks/useWakeLock';
+import { useWebMidiController } from './hooks/useWebMidiController';
 import {
   applyAppThemeToDocument,
   getAppTheme,
@@ -80,24 +82,6 @@ import {
   type TimelineCue,
 } from './utils/timecodeEngine';
 import {
-  DEFAULT_MIDI_BINDINGS,
-  formatMidiAddress,
-  isWebMidiSupported,
-  loadStoredMidiBindings,
-  matchMidiBinding,
-  midiCcToNormalized,
-  parseMidiMessage,
-  saveStoredMidiBindings,
-  type MidiBinding,
-  type MidiTargetAction,
-} from './utils/midiController';
-import {
-  sanitizeDownloadName,
-  startCanvasShowRecording,
-  triggerBlobDownload,
-  type ActiveRecordingHandle,
-} from './utils/showRecorder';
-import {
   createDefaultCinemaPath,
   normalizeCinemaPath,
   type CinemaPathConfig,
@@ -128,14 +112,15 @@ import { getBlockDimensions } from './stage/fixtureBuilders';
 import { exportProjectSourceZip } from './utils/exportSourceZip';
 import {
   createProjectId,
-  deleteSavedProject,
+  deleteSavedProjectAsync,
   exportProjectJsonFile,
   getStoredActiveProjectId,
+  hydrateSavedProjectsFromIndexedDb,
   loadSavedProjects,
   normalizeSavedProject,
   parseImportedProjectJson,
   setStoredActiveProjectId,
-  upsertSavedProjectSafe,
+  upsertSavedProjectAsync,
 } from './utils/projectStorage';
 import {
   enterLiveScreenMode,
@@ -508,34 +493,8 @@ export function StudioWorkspaceApp({
   // Stage Plot & Production Sheet Modal
   const [stagePlotOpen, setStagePlotOpen] = useState<boolean>(false);
 
-  // Video Show Recorder & 4K PNG Snapshot
-  const [recorderOpen, setRecorderOpen] = useState<boolean>(false);
-  const [isRecording, setIsRecording] = useState<boolean>(false);
-  const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
-  const [recorderLastMsg, setRecorderLastMsg] = useState<string | null>(null);
-  const [recorderError, setRecorderError] = useState<string | null>(null);
+  // Canvas handle ref shared with useShowRecorder & StageCanvas
   const stageCanvasHandleRef = useRef<StageCanvasHandle | null>(null);
-  const activeRecordingRef = useRef<ActiveRecordingHandle | null>(null);
-  const recordingHudRestoreRef = useRef<boolean>(false);
-
-  // Web MIDI Hardware Controller
-  const [midiOpen, setMidiOpen] = useState<boolean>(false);
-  const [midiConnected, setMidiConnected] = useState<boolean>(false);
-  const [midiDevices, setMidiDevices] = useState<string[]>([]);
-  const [midiError, setMidiError] = useState<string | null>(null);
-  const [midiBindings, setMidiBindings] = useState<MidiBinding[]>(() =>
-    loadStoredMidiBindings()
-  );
-  const [midiLearningAction, setMidiLearningAction] = useState<MidiTargetAction | null>(null);
-  const [lastMidiLabel, setLastMidiLabel] = useState<string | null>(null);
-  const midiBindingsRef = useRef<MidiBinding[]>(midiBindings);
-  midiBindingsRef.current = midiBindings;
-  const midiLearningRef = useRef<MidiTargetAction | null>(midiLearningAction);
-  midiLearningRef.current = midiLearningAction;
-
-  useEffect(() => {
-    saveStoredMidiBindings(midiBindings);
-  }, [midiBindings]);
 
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 767px)').matches : false
@@ -581,8 +540,17 @@ export function StudioWorkspaceApp({
   const [vjStreamCode, setVjStreamCode] = useState<string>('');
   const [vjStreamError, setVjStreamError] = useState<string | null>(null);
 
-  // Project Manager state (Multi-session localStorage + JSON export/import)
+  // Project Manager state (IndexedDB primary + legacy localStorage migration + JSON export/import)
   const [savedProjects, setSavedProjects] = useState<SavedStageProject[]>(() => loadSavedProjects());
+  useEffect(() => {
+    let active = true;
+    void hydrateSavedProjectsFromIndexedDb().then((hydrated) => {
+      if (active) setSavedProjects(hydrated);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [customStageSets, setCustomStageSets] = useState<CustomStageSet[]>(() =>
     loadCustomStageSets()
   );
@@ -999,20 +967,12 @@ export function StudioWorkspaceApp({
                 },
                 msg.project?.name || 'Synced Stage'
               );
-              const saveRes = upsertSavedProjectSafe(incoming);
-              setSavedProjects(saveRes.projects);
-              if (!saveRes.ok && saveRes.quotaExceeded) {
-                flashStatus(
-                  language === 'ar'
-                    ? 'مساحة حفظ المتصفح ممتلئة — صدّر المشروع كملف JSON حتى لا يضيع'
-                    : language === 'fr'
-                      ? 'Stockage navigateur saturé — exportez en fichier .beyond3d.json'
-                      : language === 'de'
-                        ? 'Browser-Speicher voll — Projekt als .beyond3d.json exportieren'
-                        : 'Browser storage full — export project as .beyond3d.json to keep changes',
-                  5200
-                );
-              }
+              void upsertSavedProjectAsync(incoming).then((saveRes) => {
+                setSavedProjects(saveRes.projects);
+                if (!saveRes.ok) {
+                  warnStorageFailure(saveRes.quotaExceeded);
+                }
+              });
               if (msg.autoApply !== false) {
                 setBlocks(incoming.blocks);
                 setStageConfig(incoming.stageConfig);
@@ -3267,14 +3227,15 @@ export function StudioWorkspaceApp({
   );
 
   const handleSaveProject = useCallback(
-    (name: string, overwriteActive: boolean) => {
+    async (name: string, overwriteActive: boolean) => {
       const targetId =
         overwriteActive && activeProjectId ? activeProjectId : createProjectId();
       const snapshot = buildCurrentProjectSnapshot(name, targetId);
-      const saveRes = upsertSavedProjectSafe(snapshot);
-      setSavedProjects(saveRes.projects);
       setActiveProjectId(snapshot.id);
       setProjectModalOpen(false);
+
+      const saveRes = await upsertSavedProjectAsync(snapshot);
+      setSavedProjects(saveRes.projects);
 
       if (!saveRes.ok) {
         warnStorageFailure(saveRes.quotaExceeded);
@@ -3318,7 +3279,7 @@ export function StudioWorkspaceApp({
   );
 
   const handleSyncStageToRemote = useCallback(
-    (nameDraft: string, projectOverride?: SavedStageProject) => {
+    async (nameDraft: string, projectOverride?: SavedStageProject) => {
       if (dualStatusRef.current !== 'connected') {
         setProjectModalOpen(false);
         setDualModalOpen(true);
@@ -3358,7 +3319,7 @@ export function StudioWorkspaceApp({
             )
           : activeSaved ?? savedProjectsRef.current[0] ?? buildCurrentProjectSnapshot(nameDraft || 'Custom Stage');
 
-      const saveRes = upsertSavedProjectSafe(snapshot);
+      const saveRes = await upsertSavedProjectAsync(snapshot);
       setSavedProjects(saveRes.projects);
       setActiveProjectId(snapshot.id);
 
@@ -3386,8 +3347,8 @@ export function StudioWorkspaceApp({
   );
 
   const handleDeleteProject = useCallback(
-    (projectId: string) => {
-      const updated = deleteSavedProject(projectId);
+    async (projectId: string) => {
+      const updated = await deleteSavedProjectAsync(projectId);
       setSavedProjects(updated);
       if (activeProjectId === projectId) {
         setActiveProjectId(null);
@@ -3421,7 +3382,7 @@ export function StudioWorkspaceApp({
     async (file: File) => {
       const text = await file.text();
       const imported = parseImportedProjectJson(text, file.name);
-      const saveRes = upsertSavedProjectSafe(imported);
+      const saveRes = await upsertSavedProjectAsync(imported);
       setSavedProjects(saveRes.projects);
       applyProjectToWorkspace(imported);
       setProjectModalOpen(false);
@@ -3939,275 +3900,48 @@ export function StudioWorkspaceApp({
     flashStatus('Added Fire, Cryo & Sparks FX rig to front stage');
   }, [commitBlocks, handleChangeConsole, flashStatus]);
 
-  // Show Video Recorder clock & handlers
-  useEffect(() => {
-    if (!isRecording) return undefined;
-    const iv = window.setInterval(() => {
-      setRecordingSeconds((s) => s + 1);
-    }, 1000);
-    return () => window.clearInterval(iv);
-  }, [isRecording]);
+  const {
+    recorderOpen,
+    setRecorderOpen,
+    isRecording,
+    recordingSeconds,
+    recorderLastMsg,
+    recorderError,
+    handleStartRecording,
+    handleStopRecording,
+    handleCaptureSnapshot,
+  } = useShowRecorder({
+    stageCanvasHandleRef,
+    audioEngine,
+    activeProjectName,
+    hudHidden,
+    setHudHidden,
+    flashStatus,
+  });
 
-  const handleStartRecording = useCallback(
-    (opts: { includeAudio: boolean; hideHud: boolean; bitrateMbps: number }) => {
-      setRecorderError(null);
-      setRecorderLastMsg(null);
-      const canvas = stageCanvasHandleRef.current?.getCanvas() ?? null;
-      if (!canvas) {
-        setRecorderError('Open 3D Builder or FX Setup view so the 3D stage canvas is visible.');
-        return;
-      }
-      try {
-        const audioStream = opts.includeAudio ? audioEngine.getOutboundStream() : null;
-        const handle = startCanvasShowRecording({
-          canvas,
-          audioStream,
-          fps: 30,
-          videoBitsPerSecond: opts.bitrateMbps * 1_000_000,
-          projectName: activeProjectName || 'beyond3d-show',
-        });
-        activeRecordingRef.current = handle;
-        setRecordingSeconds(0);
-        setIsRecording(true);
-        setRecorderOpen(false);
-        if (opts.hideHud && !hudHidden) {
-          recordingHudRestoreRef.current = true;
-          setHudHidden(true);
-        } else {
-          recordingHudRestoreRef.current = false;
-        }
-        flashStatus(`Recording (${handle.extension.toUpperCase()}) started`);
-      } catch (err) {
-        setRecorderError(err instanceof Error ? err.message : 'Unable to start recording.');
-      }
-    },
-    [audioEngine, activeProjectName, hudHidden, flashStatus]
-  );
-
-  const handleStopRecording = useCallback(async () => {
-    const active = activeRecordingRef.current;
-    activeRecordingRef.current = null;
-    setIsRecording(false);
-    if (recordingHudRestoreRef.current) {
-      recordingHudRestoreRef.current = false;
-      setHudHidden(false);
-    }
-    if (!active) return;
-    try {
-      const result = await active.stop();
-      triggerBlobDownload(result.blob, result.filename);
-      setRecorderLastMsg(`Saved ${result.filename}`);
-      flashStatus(`Saved video: ${result.filename}`);
-    } catch (err) {
-      setRecorderError(err instanceof Error ? err.message : 'Failed to save video file.');
-    }
-  }, [flashStatus]);
-
-  const handleCaptureSnapshot = useCallback(
-    async (scale: 1 | 2) => {
-      setRecorderError(null);
-      const handle = stageCanvasHandleRef.current;
-      if (!handle) {
-        setRecorderError('Open 3D Builder or FX Setup view to render a snapshot.');
-        return;
-      }
-      try {
-        const dataUrl = await handle.captureSnapshot(scale);
-        if (!dataUrl) {
-          setRecorderError('Snapshot capture returned empty frame.');
-          return;
-        }
-        const a = document.createElement('a');
-        const base = sanitizeDownloadName(activeProjectName || 'beyond3d-stage');
-        const tag = scale === 2 ? '4k' : 'hd';
-        const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-        const filename = `${base}-${tag}-${stamp}.png`;
-        a.href = dataUrl;
-        a.download = filename;
-        document.body.appendChild(a);
-        a.click();
-        setTimeout(() => a.remove(), 500);
-        setRecorderLastMsg(`Saved ${filename}`);
-        flashStatus(`Saved ${tag.toUpperCase()} PNG render`);
-      } catch (err) {
-        setRecorderError(err instanceof Error ? err.message : 'Snapshot capture failed.');
-      }
-    },
-    [activeProjectName, flashStatus]
-  );
-
-  // Web MIDI execution & connection
-  const runMidiAction = useCallback(
-    (action: MidiTargetAction, valueNorm: number, isRelease = false) => {
-      const curr = consoleStateRef.current;
-      switch (action) {
-        case 'master_dimmer':
-          handleLiveConsoleChange({ masterDimmer: valueNorm });
-          break;
-        case 'beam_spread':
-          handleLiveConsoleChange({ beamSpread: valueNorm });
-          break;
-        case 'movement_speed':
-          handleLiveConsoleChange({ movementSpeed: valueNorm });
-          break;
-        case 'haze_density':
-          handleLiveConsoleChange({ hazeDensity: valueNorm });
-          break;
-        case 'bloom_strength':
-          handleLiveConsoleChange({ bloomStrength: valueNorm });
-          break;
-        case 'led_brightness':
-          handleLiveConsoleChange({ ledBrightness: valueNorm });
-          break;
-        case 'blackout_toggle':
-          if (!isRelease) handleTogglePower();
-          break;
-        case 'strobe_hold':
-          handleChangeConsole({ masterPower: true, manualStrobeHold: !isRelease });
-          break;
-        case 'fireworks':
-          if (!isRelease) {
-            handleChangeConsole({
-              masterPower: true,
-              fireworksSeq: (curr.fireworksSeq ?? 0) + 1,
-            });
-          }
-          break;
-        case 'pyro_burst':
-          if (!isRelease) triggerMomentaryBurst('flamesBurst', 1400);
-          break;
-        case 'cryo_burst':
-          if (!isRelease) triggerMomentaryBurst('cryoBurst', 1400);
-          break;
-        case 'streamers':
-          if (!isRelease) {
-            handleChangeConsole({
-              masterPower: true,
-              streamersSeq: (curr.streamersSeq ?? 0) + 1,
-            });
-          }
-          break;
-        case 'confetti':
-          if (!isRelease) {
-            triggerMomentaryBurst('sparksBurst', 1400);
-            handleChangeConsole({
-              masterPower: true,
-              streamersSeq: (curr.streamersSeq ?? 0) + 1,
-            });
-          }
-          break;
-        case 'waterfall_toggle':
-          if (!isRelease) {
-            handleChangeConsole({
-              masterPower: true,
-              waterfallPyroActive: !curr.waterfallPyroActive,
-            });
-          }
-          break;
-        case 'cue_go_next':
-          if (!isRelease) handleGoCueStep(1);
-          break;
-        case 'auto_dj_toggle':
-          if (!isRelease) void handleToggleAutoDj();
-          break;
-      }
-    },
-    [
-      handleLiveConsoleChange,
-      handleChangeConsole,
-      handleTogglePower,
-      triggerMomentaryBurst,
-      handleGoCueStep,
-      handleToggleAutoDj,
-    ]
-  );
-
-  const runMidiActionRef = useRef(runMidiAction);
-  runMidiActionRef.current = runMidiAction;
-
-  const handleConnectMidi = useCallback(async () => {
-    setMidiError(null);
-    if (!isWebMidiSupported()) {
-      setMidiError('Web MIDI API requires Chrome, Edge, or Opera over HTTPS/localhost.');
-      return;
-    }
-    try {
-      const nav = navigator as Navigator & {
-        requestMIDIAccess: () => Promise<{
-          inputs: Map<
-            string,
-            {
-              name?: string | null;
-              onmidimessage: ((ev: { data: Uint8Array | null }) => void) | null;
-            }
-          >;
-          onstatechange: (() => void) | null;
-        }>;
-      };
-      const access = await nav.requestMIDIAccess();
-
-      const bindInputs = () => {
-        const names: string[] = [];
-        access.inputs.forEach((input) => {
-          names.push(input.name || 'USB MIDI Controller');
-          input.onmidimessage = (ev) => {
-            if (!ev.data) return;
-            const parsed = parseMidiMessage(ev.data);
-            if (!parsed) return;
-            setLastMidiLabel(
-              `${formatMidiAddress({
-                kind: parsed.kind === 'cc' ? 'cc' : 'note',
-                channel: parsed.channel,
-                control: parsed.control,
-              })} = ${parsed.value}`
-            );
-
-            const learnTarget = midiLearningRef.current;
-            if (learnTarget && (parsed.kind === 'cc' || parsed.kind === 'note_on')) {
-              setMidiBindings((prev) =>
-                prev.map((b) =>
-                  b.action === learnTarget
-                    ? {
-                        ...b,
-                        kind: parsed.kind === 'cc' ? 'cc' : 'note',
-                        channel: parsed.channel,
-                        control: parsed.control,
-                      }
-                    : b
-                )
-              );
-              setMidiLearningAction(null);
-              flashStatus(`MIDI learned → ${learnTarget.replace(/_/g, ' ')}`);
-              return;
-            }
-
-            const matched = matchMidiBinding(midiBindingsRef.current, parsed);
-            if (!matched) return;
-            if (matched.mode === 'fader') {
-              runMidiActionRef.current(matched.action, midiCcToNormalized(parsed.value), false);
-            } else if (matched.mode === 'hold') {
-              const released =
-                parsed.kind === 'note_off' || (parsed.kind === 'cc' && parsed.value < 64);
-              runMidiActionRef.current(matched.action, released ? 0 : 1, released);
-            } else if (
-              parsed.kind === 'note_on' ||
-              (parsed.kind === 'cc' && parsed.value >= 64)
-            ) {
-              runMidiActionRef.current(matched.action, 1, false);
-            }
-          };
-        });
-        setMidiDevices(names);
-        setMidiConnected(true);
-      };
-
-      bindInputs();
-      access.onstatechange = bindInputs;
-      flashStatus('Web MIDI ready — move a fader or press a pad');
-    } catch (err) {
-      setMidiError(err instanceof Error ? err.message : 'MIDI permission denied.');
-    }
-  }, [flashStatus]);
+  const {
+    midiOpen,
+    setMidiOpen,
+    midiConnected,
+    midiDevices,
+    midiError,
+    midiBindings,
+    midiLearningAction,
+    setMidiLearningAction,
+    lastMidiLabel,
+    handleConnectMidi,
+    resetMidiBindings,
+    testMidiAction,
+  } = useWebMidiController({
+    consoleStateRef,
+    handleLiveConsoleChange,
+    handleChangeConsole,
+    handleTogglePower,
+    triggerMomentaryBurst,
+    handleGoCueStep,
+    handleToggleAutoDj,
+    flashStatus,
+  });
 
   return (
     <div
@@ -5103,21 +4837,8 @@ export function StudioWorkspaceApp({
                 void handleConnectMidi();
               }}
               onStartLearn={setMidiLearningAction}
-              onResetDefaults={() => {
-                setMidiBindings(DEFAULT_MIDI_BINDINGS.map((b) => ({ ...b })));
-                setMidiLearningAction(null);
-                flashStatus('MIDI mappings reset to defaults');
-              }}
-              onTestAction={(action) => {
-                if (action === 'strobe_hold') {
-                  runMidiAction(action, 1, false);
-                  const tid = window.setTimeout(() => runMidiAction(action, 0, true), 650);
-                  timecodeBurstTimersRef.current.push(tid);
-                } else {
-                  runMidiAction(action, 0.85, false);
-                }
-                flashStatus(`Tested MIDI: ${action.replace(/_/g, ' ')}`);
-              }}
+              onResetDefaults={resetMidiBindings}
+              onTestAction={testMidiAction}
             />
           </Suspense>
         </ChunkLoadBoundary>

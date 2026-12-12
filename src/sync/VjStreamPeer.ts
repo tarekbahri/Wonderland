@@ -1,5 +1,6 @@
 import Peer, { type DataConnection, type MediaConnection, type PeerOptions } from 'peerjs';
 import type { VjStreamStatus } from '../types/stage';
+import { buildPeerIceServers } from './iceConfig';
 
 const PUBLIC_VJ_PEER_OPTIONS: PeerOptions = {
   host: '0.peerjs.com',
@@ -9,13 +10,10 @@ const PUBLIC_VJ_PEER_OPTIONS: PeerOptions = {
   pingInterval: 5000,
   debug: 0,
   config: {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun2.l.google.com:19302' },
-      { urls: 'stun:stun3.l.google.com:19302' },
-      { urls: 'stun:global.stun.twilio.com:3478' },
-    ],
+    iceServers: buildPeerIceServers(
+      (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+        ?.VITE_ICE_SERVERS_JSON
+    ),
     iceCandidatePoolSize: 4,
   },
 };

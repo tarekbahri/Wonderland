@@ -11,12 +11,23 @@ import type {
   VjStreamStatus,
   VoxelBlock,
 } from '../types/stage';
+import {
+  buildPeerIceServers,
+  formatWebRtcTraversalHint,
+  hasTurnRelayServer,
+} from './iceConfig';
 
 const PEER_PREFIX = 'beyond3d-stage-v1-';
 const MAX_CONNECT_ATTEMPTS = 4;
 const CONNECT_ATTEMPT_TIMEOUT_MS = 9000;
 const HEARTBEAT_INTERVAL_MS = 4000;
 const HEARTBEAT_STALE_MS = 16000;
+
+const CONFIGURED_ICE_SERVERS = buildPeerIceServers(
+  (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+    ?.VITE_ICE_SERVERS_JSON
+);
+const HAS_TURN_RELAY = hasTurnRelayServer(CONFIGURED_ICE_SERVERS);
 
 const PUBLIC_PEER_OPTIONS: PeerOptions = {
   host: '0.peerjs.com',
@@ -26,14 +37,7 @@ const PUBLIC_PEER_OPTIONS: PeerOptions = {
   pingInterval: 5000,
   debug: 0,
   config: {
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' },
-      { urls: 'stun:stun1.l.google.com:19302' },
-      { urls: 'stun:stun2.l.google.com:19302' },
-      { urls: 'stun:stun3.l.google.com:19302' },
-      { urls: 'stun:stun4.l.google.com:19302' },
-      { urls: 'stun:global.stun.twilio.com:3478' },
-    ],
+    iceServers: CONFIGURED_ICE_SERVERS,
     iceCandidatePoolSize: 6,
   },
 };
@@ -542,7 +546,9 @@ export class DualScreenPeerManager {
       this.cleanupPeerOnly();
       const finalMsg = isPeerUnavailable
         ? `Could not reach Display ${code}. Confirm Stage Display is open on the other device and showing Room ${code}.`
-        : `Could not reach Display ${code} (${reason}). Check both devices are online and try again.`;
+        : reason.includes('NAT') || reason.includes('ICE')
+          ? `Could not reach Display ${code} (${reason}). ${formatWebRtcTraversalHint(HAS_TURN_RELAY)}`
+          : `Could not reach Display ${code} (${reason}). Check both devices are online and try again.`;
       this.callbacks.onStatusChange('error', code, finalMsg);
     };
 

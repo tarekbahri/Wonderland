@@ -98,9 +98,57 @@ import {
   type DoubleTapTrackerState,
 } from './fxSetupHelpers';
 import {
+  createAdaptiveQualityState,
   detectDevicePerformanceProfile,
   shouldKeepLoopAwake,
+  stepAdaptiveQualityState,
 } from './renderScheduler';
+import { useI18n } from '../i18n/I18nContext';
+import type { AppLanguage } from '../i18n/translations';
+
+const WEBGL_RECOVERY_COPY: Record<
+  AppLanguage,
+  {
+    unavailableTitle: string;
+    lostTitle: string;
+    lostDesc: string;
+    rebuildBtn: string;
+    reloadBtn: string;
+  }
+> = {
+  en: {
+    unavailableTitle: '3D Viewport Unavailable',
+    lostTitle: '3D Graphics Context Paused',
+    lostDesc:
+      'Your device temporarily released 3D graphics memory (background switch or heavy GPU load). Your stage blocks are safe.',
+    rebuildBtn: 'Restore 3D Stage',
+    reloadBtn: 'Reload App',
+  },
+  fr: {
+    unavailableTitle: 'Vue 3D indisponible',
+    lostTitle: 'Contexte graphique 3D mis en pause',
+    lostDesc:
+      'Votre appareil a libéré la mémoire graphique (changement d’application ou charge GPU). Votre scène est intacte.',
+    rebuildBtn: 'Restaurer la scène 3D',
+    reloadBtn: 'Recharger',
+  },
+  de: {
+    unavailableTitle: '3D-Ansicht nicht verfügbar',
+    lostTitle: '3D-Grafikkontext pausiert',
+    lostDesc:
+      'Das Gerät hat den Grafikspeicher vorübergehend freigegeben. Ihre Bühnenblöcke sind gespeichert.',
+    rebuildBtn: '3D-Bühne wiederherstellen',
+    reloadBtn: 'App neu laden',
+  },
+  ar: {
+    unavailableTitle: 'محرّك العرض 3D غير متاح',
+    lostTitle: 'تم إيقاف محرّك 3D مؤقتاً',
+    lostDesc:
+      'قام الجهاز بتحرير ذاكرة الرسوميات مؤقتاً (بسبب الخلفية أو ضغط المعالج). تصميم المسرح ما زال محفوظاً.',
+    rebuildBtn: 'استعادة المسرح 3D',
+    reloadBtn: 'تحديث التطبيق',
+  },
+};
 
 interface StageCanvasProps {
   mode: AppMode;
@@ -467,8 +515,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   customLogoVersion = 0,
   canvasHandleRef,
 }) => {
+  const { language } = useI18n();
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [webglError, setWebglError] = useState<string | null>(null);
+  const [webglContextLost, setWebglContextLost] = useState<boolean>(false);
+  const [canvasMountEpoch, setCanvasMountEpoch] = useState<number>(0);
 
   const modeRef = useRef(mode);
   const blocksRef = useRef(blocks);
@@ -701,6 +752,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
+    setWebglContextLost(false);
 
     const gpuProbe = (() => {
       try {
@@ -1947,9 +1999,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const onContextLost = (ev: Event) => {
       ev.preventDefault();
       contextLost = true;
+      setWebglContextLost(true);
     };
     const onContextRestored = () => {
       contextLost = false;
+      setWebglContextLost(false);
       startLoop();
     };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost);
@@ -2017,13 +2071,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     const laserModelCursor = new Map<string, number>();
     const _blinderTint = new THREE.Color();
 
-    // Adaptive FPS guard: steps DPR / bloom down smoothly on lower-power devices when sustained <28fps
+    // Adaptive FPS guard: steps DPR / bloom / shadows / fog down on load and recovers when stable
     let prevPerfMs = performance.now();
-    let avgFrameMs = 16.7;
-    let slowStreak = 0;
-    let fastStreak = 0;
-    let dprDowngraded = false;
-    let adaptiveBloomBypass = false;
+    const adaptiveGfx = createAdaptiveQualityState();
+    let pendingShadowSync = false;
     let lastReportedBpm = -1;
     let lastBpmReportMs = 0;
 
@@ -2077,33 +2128,29 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       const nowPerfMs = performance.now();
       const rawDeltaMs = nowPerfMs - prevPerfMs;
       prevPerfMs = nowPerfMs;
-      if (rawDeltaMs > 0 && rawDeltaMs < 160) {
-        avgFrameMs = avgFrameMs * 0.9 + rawDeltaMs * 0.1;
-        if (avgFrameMs > 35) {
-          slowStreak++;
-          fastStreak = 0;
-          if (slowStreak > 45 && !dprDowngraded && !isSoftwareGl && activePixelRatio > 0.85) {
-            dprDowngraded = true;
-            slowStreak = 0;
-            activePixelRatio = Math.min(0.82, activePixelRatio * 0.72);
-            renderer.setPixelRatio(activePixelRatio);
-            composer?.setPixelRatio(activePixelRatio);
-            handleResize();
-          } else if (slowStreak > 60 && dprDowngraded && !adaptiveBloomBypass) {
-            adaptiveBloomBypass = true;
-            slowStreak = 0;
-          }
-        } else if (avgFrameMs < 20) {
-          slowStreak = 0;
-          fastStreak++;
-          if (fastStreak > 180 && adaptiveBloomBypass) {
-            adaptiveBloomBypass = false;
-            fastStreak = 0;
-          }
-        } else {
-          slowStreak = Math.max(0, slowStreak - 1);
-          fastStreak = 0;
+      const adaptiveStep = stepAdaptiveQualityState(adaptiveGfx, rawDeltaMs, {
+        isSoftwareGl,
+        canDowngradeDpr: activePixelRatio > 0.85 || adaptiveGfx.dprDowngraded,
+      });
+      if (adaptiveStep.dprChanged && !isSoftwareGl) {
+        const gfxPresetNow = GRAPHICS_QUALITY_PRESETS[gfxQualityRef.current];
+        const baseDpr = Math.min(
+          window.devicePixelRatio || 1,
+          gfxPresetNow.maxDpr,
+          deviceProfile.pixelRatio
+        );
+        const nextDpr = adaptiveGfx.dprDowngraded
+          ? Math.min(0.82, baseDpr * 0.72)
+          : baseDpr;
+        if (Math.abs(nextDpr - activePixelRatio) > 0.01) {
+          activePixelRatio = nextDpr;
+          renderer.setPixelRatio(activePixelRatio);
+          composer?.setPixelRatio(activePixelRatio);
+          handleResize();
         }
+      }
+      if (adaptiveStep.shadowsChanged) {
+        pendingShadowSync = true;
       }
 
       timer.update();
@@ -2240,6 +2287,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           const gfxPreset = GRAPHICS_QUALITY_PRESETS[desiredTier];
           const canShadow =
             !isSoftwareGl &&
+            !adaptiveGfx.shadowsBypassed &&
             deviceProfile.tier !== 'low_mobile' &&
             (lightingCfg.allowStudioShadows || gfxPreset.enableShadows);
           allowBlockShadows = canShadow;
@@ -3029,7 +3077,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       const inBuilderMode = modeRef.current === 'builder' && !displayPureRef.current;
       const useBloom =
-        !adaptiveBloomBypass &&
+        !adaptiveGfx.bloomBypassed &&
         !inBuilderMode &&
         !isSoftwareGl &&
         deviceProfile.enableComposer &&
@@ -3049,21 +3097,34 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       // Apply Graphics Quality tier adjustments clamped by hardware device profile (DPR, shadows, volumetric ground fog)
       const desiredTier = gfxQualityRef.current;
       const gfxPreset = GRAPHICS_QUALITY_PRESETS[desiredTier];
-      if (appliedGfxTier !== desiredTier) {
-        appliedGfxTier = desiredTier;
+      const tierChanged = appliedGfxTier !== desiredTier;
+      if (tierChanged || pendingShadowSync) {
+        if (tierChanged) {
+          appliedGfxTier = desiredTier;
+          adaptiveGfx.dprDowngraded = false;
+          adaptiveGfx.bloomBypassed = false;
+          adaptiveGfx.shadowsBypassed = false;
+          adaptiveGfx.fogBypassed = false;
+          adaptiveGfx.slowStreak = 0;
+          adaptiveGfx.fastStreak = 0;
+        }
+        pendingShadowSync = false;
         if (!isSoftwareGl) {
-          const nextDpr = Math.min(
-            window.devicePixelRatio || 1,
-            gfxPreset.maxDpr,
-            deviceProfile.pixelRatio
-          );
+          if (tierChanged) {
+            const nextDpr = Math.min(
+              window.devicePixelRatio || 1,
+              gfxPreset.maxDpr,
+              deviceProfile.pixelRatio
+            );
+            activePixelRatio = nextDpr;
+            renderer.setPixelRatio(nextDpr);
+            composer?.setPixelRatio(nextDpr);
+          }
           const allowShadows =
+            !adaptiveGfx.shadowsBypassed &&
             deviceProfile.tier !== 'low_mobile' &&
             (lightingCfg.allowStudioShadows || gfxPreset.enableShadows);
           allowBlockShadows = allowShadows;
-          activePixelRatio = nextDpr;
-          renderer.setPixelRatio(nextDpr);
-          composer?.setPixelRatio(nextDpr);
           renderer.shadowMap.enabled = allowShadows;
           renderer.shadowMap.type = THREE.PCFSoftShadowMap;
           stageShadowKey.castShadow = allowShadows;
@@ -3079,7 +3140,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       // Update soft drifting volumetric ground fog tinted by primary / secondary stage lights
       const showLive = cState.masterPower && !cState.momentaryBlackoutHold;
-      if (gfxPreset.enableGroundFog && cState.hazeDensity > 0.05 && showLive) {
+      if (!adaptiveGfx.fogBypassed && gfxPreset.enableGroundFog && cState.hazeDensity > 0.05 && showLive) {
         const hazeAmt = cState.hazeDensity * cState.masterDimmer * gfxPreset.groundFogOpacity;
         groundFogMeshA.visible = true;
         groundFogMeshB.visible = true;
@@ -3323,7 +3384,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, []);
+  }, [canvasMountEpoch]);
+
+  const recoveryCopy = WEBGL_RECOVERY_COPY[language] ?? WEBGL_RECOVERY_COPY.en;
 
   return (
     <div
@@ -3338,11 +3401,40 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       }
       aria-label="3D Concert Production Stage Viewport"
     >
-      {webglError && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center p-6 bg-black/90 text-center">
-          <div className="max-w-sm rounded-xl bg-[#0d1018] border border-rose-500/40 p-5 space-y-2">
-            <p className="font-display text-sm font-bold text-white">3D Viewport Unavailable</p>
-            <p className="text-xs text-slate-300">{webglError}</p>
+      {(webglError || webglContextLost) && (
+        <div
+          dir={language === 'ar' ? 'rtl' : 'ltr'}
+          className="absolute inset-0 z-20 flex items-center justify-center p-6 bg-black/90 text-center"
+        >
+          <div className="max-w-sm w-full rounded-xl bg-[#0d1018] border border-cyan-400/35 p-5 space-y-3 shadow-2xl">
+            <p className="font-display text-sm font-bold text-white">
+              {webglContextLost ? recoveryCopy.lostTitle : recoveryCopy.unavailableTitle}
+            </p>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {webglContextLost ? recoveryCopy.lostDesc : webglError}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setWebglContextLost(false);
+                  setWebglError(null);
+                  setCanvasMountEpoch((prev) => prev + 1);
+                }}
+                className="px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold cursor-pointer"
+              >
+                {recoveryCopy.rebuildBtn}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof window !== 'undefined') window.location.reload();
+                }}
+                className="px-4 py-2 rounded-lg border border-white/20 text-slate-200 hover:bg-white/10 text-xs font-semibold cursor-pointer"
+              >
+                {recoveryCopy.reloadBtn}
+              </button>
+            </div>
           </div>
         </div>
       )}
